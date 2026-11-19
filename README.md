@@ -500,10 +500,28 @@ podman-compose -f compose.yml -f compose.service.yml down    # if you used podma
 ```
 
 **Deleting the key directory deletes your .onion address for ever. Nothing can
-bring it back.** Back it up first (`hiddenforge backup`) if you may want the
-address again. The directory is not yours to delete: its service folders belong to
-the container's tor user (uid 100) under Docker, or to one of your subordinate
-uids under rootless Podman. So:
+bring it back.** Back it up first if you may want the address again. The
+directory is not yours to copy or delete: its service folders belong to the
+container's tor user (uid 100) under Docker, or to one of your subordinate uids
+under rootless Podman, so a plain `cp -r` copies nothing. `hiddenforge backup`
+reads them and writes one encrypted file (it asks for a passphrase):
+
+```bash
+sudo hiddenforge backup --keys ./tor-keys --out ./keys-backup.tar.age             # Docker
+podman unshare hiddenforge backup --keys ./tor-keys --out ./keys-backup.tar.age   # rootless Podman
+```
+
+Keep that file and its passphrase somewhere other than this machine. To bring
+the address back (after an uninstall, or on a new machine), put the folder back
+and restore; the container starts with the same address:
+
+```bash
+mkdir -p ./tor-keys
+hiddenforge restore --keys ./tor-keys --input ./keys-backup.tar.age
+```
+
+(If a container already used that folder, put `sudo` or `podman unshare` in front
+of `restore`, as for `backup`.) Then delete the key directory:
 
 ```bash
 sudo rm -r ./tor-keys                     # Docker

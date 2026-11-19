@@ -1520,6 +1520,7 @@ done
 echo "The address WORKS only once 'hiddenforge status' reports ready: true (Tor"
 echo "must publish it to the network first; a few minutes on a first boot)."
 echo "BACK UP THE ENTIRE {disp} DIRECTORY. It IS your address."
+echo "Copying it copies nothing you can read; README.txt has the command that works."
 echo "================================================================="
 "#
     )
@@ -1550,6 +1551,20 @@ fn render_readme(services: &Services, o: &SetupOpts) -> String {
     } else {
         format!("The keys belong to the container's tor user (uid 100), so deleting them needs sudo:\n  sudo rm -r {keys_q}")
     };
+    let (exec_cmd, back_up_how, as_owner) = if o.runtime == "podman" {
+        (
+            "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml exec",
+            "Do not copy the folder: its service folders belong to one of your subordinate uids\n(the container's tor user), so your own account copies nothing from them. `podman\nunshare` runs the command in the user namespace where you own them; it writes one\nencrypted file (it asks for a passphrase):",
+            "podman unshare",
+        )
+    } else {
+        (
+            "docker compose -f compose.yml -f compose.service.yml exec",
+            "Do not copy the folder: its service folders belong to the container's tor user\n(uid 100), so your own account copies nothing from them. This command can read them\nand writes one encrypted file (it asks for a passphrase):",
+            "sudo",
+        )
+    };
+    let container_q = shlex_quote(o.container);
     let (image, keys) = (o.image, o.keys);
     format!(
         "hiddenforge, your setup
@@ -1575,12 +1590,32 @@ Where the addresses live
   {keys}/<service>.onion      <- world-readable copy written at startup
 
 Read one any time, from this folder:
+  {exec_cmd} {container_q} hiddenforge show --name <service>
+or with the hiddenforge command (see \"The hiddenforge command\" below):
   hiddenforge show --keys {keys_q} --name <service> --json
 
 Services: {names}
 
+Back up the keys
+----------------
 BACK UP THE ENTIRE {keys} DIRECTORY. A key IS a .onion address.
 Losing it loses that address permanently.
+
+{back_up_how}
+  {as_owner} hiddenforge backup --keys {keys_q} --out ./keys-backup.tar.age
+Keep that file, and the passphrase, somewhere other than this machine. To bring the
+address back (after an uninstall, or on a new machine), put the folder back and restore:
+  mkdir -p {keys_q}
+  hiddenforge restore --keys {keys_q} --input ./keys-backup.tar.age
+(If a container already used that folder, put {as_owner} in front of the restore command.)
+
+The hiddenforge command
+-----------------------
+The hiddenforge commands that run on this machine (backup, restore, show --keys) need
+its command-line tool: one Python 3.10+ file with nothing else to install (backups also
+need age or gpg). Install it where sudo also finds it:
+  curl -O https://sambent.dev/sam/HiddenForge/raw/branch/master/scripts/hiddenforge
+  sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge
 
 If a backend is recreated on a different IP, hiddenforge notices and restarts
 itself to follow it (this needs the restart policy the fragment sets).
@@ -1591,7 +1626,8 @@ From this folder, stop and remove the containers (the key directory stays):
   {down}
 
 WARNING: deleting the key directory deletes your .onion address(es) for ever.
-Nothing can bring one back. Back up {keys} first if you may want it again.
+Nothing can bring one back. Back up {keys} first (see \"Back up the keys\" above) if
+you may want it again.
 {delete_keys}
 "
     )

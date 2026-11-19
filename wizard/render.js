@@ -335,8 +335,17 @@
       "echo \"The address WORKS only once 'hiddenforge status' reports ready: true (Tor\"\n" +
       'echo "must publish it to the network first; a few minutes on a first boot)."\n' +
       'echo "BACK UP THE ENTIRE ' + disp + ' DIRECTORY. It IS your address."\n' +
+      'echo "Copying it copies nothing you can read; README.txt has the command that works."\n' +
       'echo "================================================================="\n';
   }
+
+  // What starts a command inside the running tor container, for the engine (README.txt and the page).
+  function composeExec(runtime) {
+    return (runtime === "podman" ? "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock " : "") +
+      "docker compose -f compose.yml -f compose.service.yml exec";
+  }
+  var CLI_URL = "https://sambent.dev/sam/HiddenForge/raw/branch/master/scripts/hiddenforge";
+  var CLI_INSTALL = "sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge";
 
   function renderReadme(services, o) {
     var svc = sortedServices(services);
@@ -347,6 +356,17 @@
       "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n" +
       "(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down)" :
       "docker compose -f compose.yml -f compose.service.yml down";
+    var podman = o.runtime === "podman";
+    var execCmd = composeExec(o.runtime);
+    var backUpHow = podman ?
+      "Do not copy the folder: its service folders belong to one of your subordinate uids\n" +
+      "(the container's tor user), so your own account copies nothing from them. `podman\n" +
+      "unshare` runs the command in the user namespace where you own them; it writes one\n" +
+      "encrypted file (it asks for a passphrase):" :
+      "Do not copy the folder: its service folders belong to the container's tor user\n" +
+      "(uid 100), so your own account copies nothing from them. This command can read them\n" +
+      "and writes one encrypted file (it asks for a passphrase):";
+    var asOwner = podman ? "podman unshare" : "sudo";
     var deleteKeys = o.runtime === "podman" ?
       "The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n" +
       "(which enters the user namespace where you own them) deletes them:\n  podman unshare rm -r " + shlexQuote(o.keys) :
@@ -360,17 +380,34 @@
       "Where the addresses live\n------------------------\n" +
       "  " + o.keys + "/<service>/hostname   <- Tor's own hostname file\n" +
       "  " + o.keys + "/<service>.onion      <- world-readable copy written at startup\n\n" +
-      "Read one any time, from this folder:\n  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
+      "Read one any time, from this folder:\n  " + execCmd + " " + shlexQuote(o.container) + " hiddenforge show --name <service>\n" +
+      'or with the hiddenforge command (see "The hiddenforge command" below):\n' +
+      "  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
       "Services: " + names + "\n\n" +
+      "Back up the keys\n----------------\n" +
       "BACK UP THE ENTIRE " + o.keys + " DIRECTORY. A key IS a .onion address.\n" +
       "Losing it loses that address permanently.\n\n" +
+      backUpHow + "\n" +
+      "  " + asOwner + " hiddenforge backup --keys " + shlexQuote(o.keys) + " --out ./keys-backup.tar.age\n" +
+      "Keep that file, and the passphrase, somewhere other than this machine. To bring the\n" +
+      "address back (after an uninstall, or on a new machine), put the folder back and restore:\n" +
+      "  mkdir -p " + shlexQuote(o.keys) + "\n" +
+      "  hiddenforge restore --keys " + shlexQuote(o.keys) + " --input ./keys-backup.tar.age\n" +
+      "(If a container already used that folder, put " + asOwner + " in front of the restore command.)\n\n" +
+      "The hiddenforge command\n-----------------------\n" +
+      "The hiddenforge commands that run on this machine (backup, restore, show --keys) need\n" +
+      "its command-line tool: one Python 3.10+ file with nothing else to install (backups also\n" +
+      "need age or gpg). Install it where sudo also finds it:\n" +
+      "  curl -O " + CLI_URL + "\n" +
+      "  " + CLI_INSTALL + "\n\n" +
       "If a backend is recreated on a different IP, hiddenforge notices and restarts\n" +
       "itself to follow it (this needs the restart policy the fragment sets).\n\n" +
       "Uninstall\n---------\n" +
       "From this folder, stop and remove the containers (the key directory stays):\n" +
       "  " + down + "\n\n" +
       "WARNING: deleting the key directory deletes your .onion address(es) for ever.\n" +
-      "Nothing can bring one back. Back up " + o.keys + " first if you may want it again.\n" +
+      "Nothing can bring one back. Back up " + o.keys + ' first (see "Back up the keys" above) if\n' +
+      "you may want it again.\n" +
       deleteKeys + "\n";
   }
 
@@ -443,7 +480,8 @@
 
   var api = {
     VERSION: VERSION, generate: generate, parseBackend: parseBackend, portOk: portOk,
-    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps
+    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps,
+    composeExec: composeExec, CLI_URL: CLI_URL, CLI_INSTALL: CLI_INSTALL
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HFRender = api;

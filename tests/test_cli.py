@@ -2118,6 +2118,36 @@ def test_readme_txt_says_how_to_uninstall(hf, tmp_path, capsys, runtime, deleter
     assert tail.endswith(deleter)
 
 
+@pytest.mark.parametrize("runtime, who", [("docker", ["sudo"]), ("podman", ["podman", "unshare"])])
+def test_readme_txt_backs_up_with_the_command_not_with_a_copy(hf, tmp_path, capsys, runtime, who):
+    """Copying the key folder as a normal user copies nothing (its service folders belong to
+    uid 100, or to a subuid under Podman). README.txt gave "copy it" as the backup; it now
+    gives the command that works, in the form the docs require for each engine, and every
+    hiddenforge command it prints is one the CLI accepts."""
+    hf.main(["setup", "--backend", "web:80", "--runtime", runtime, "--keys", "./my keys",
+             "-o", str(tmp_path), "--json"])
+    capsys.readouterr()
+    text = (tmp_path / "README.txt").read_text()
+    section = text.split("Back up the keys\n----------------\n", 1)[1].split("\n\n\n", 1)[0]
+    assert "Do not copy the folder" in section
+    lines = [ln.strip() for ln in text.splitlines() if "hiddenforge " in ln
+             and ln.startswith("  ") and "docker compose" not in ln and "curl" not in ln
+             and "install" not in ln]
+    backup = shlex.split(next(ln for ln in lines if " backup " in ln))
+    assert backup[:len(who) + 1] == [*who, "hiddenforge"]
+    args = backup[len(who) + 2:]
+    assert args == ["--keys", "./my keys", "--out", "./keys-backup.tar.age"]
+    parsed = hf.build_parser().parse_args(["backup", *args])
+    assert parsed.keys == "./my keys" and parsed.out == "./keys-backup.tar.age"
+    restore = shlex.split(next(ln for ln in lines if " restore " in ln))
+    assert restore[0] == "hiddenforge"
+    parsed = hf.build_parser().parse_args(restore[1:])
+    assert parsed.input == "./keys-backup.tar.age" and parsed.keys == "./my keys"
+    # the uninstall warning points at the backup, and no line still says to copy the keys
+    assert "see \"Back up the keys\" above" in text
+    assert "copy ./my keys" not in text
+
+
 def test_podman_deploy_sh_prints_the_command_that_reads_the_address(hf, tmp_path, capsys):
     hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", "podman",
              "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])

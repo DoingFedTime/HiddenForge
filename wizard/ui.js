@@ -227,14 +227,21 @@
     }));
   }
   function afterSteps() {
-    var keys = state.keys, name = state.services[0].name.trim();
+    var keys = state.keys, name = state.services[0].name.trim(), podman = state.runtime === "podman";
+    var asOwner = podman ? "podman unshare" : "sudo";
     return [el("h3", { text: "After you save the files" }), list([
       ["Save all four files in one folder (the output folder from step 4)."],
       ["Put your own compose.yml, the one that starts your app, in that same folder. HiddenForge does not write it."],
       ["Your app must be on the ", { c: "tor-internal" }, " network and must not publish any ports: in compose.yml give its service ", { c: "networks: [tor-internal]" }, " and no ", { c: "ports:" }, " line."],
       ["In that folder run ", { c: "chmod +x deploy.sh && ./deploy.sh" }, ". It prints your .onion address once Tor has published it, usually within a few minutes; the site opens in Tor Browser a little after that."],
-      ["Read the address again any time with ", { c: "hiddenforge show --keys " + R.shlexQuote(keys) + " --name " + name + " --json" }, ", run from that folder."],
-      ["Back up the key folder (", { c: keys }, "). It is your address: if it is lost, so is the address, for good."],
+      ["Read the address again any time, from that folder, with no install: ",
+        { c: R.composeExec(state.runtime) + " " + R.shlexQuote(state.container.trim()) + " hiddenforge show --name " + name }],
+      ["For the backup (next step) you need the hiddenforge command-line tool: one Python 3.10+ file with nothing else to install (backups also need age or gpg). Download it, then install it where sudo also finds it: ",
+        { c: "curl -O " + R.CLI_URL }, " then ", { c: R.CLI_INSTALL }],
+      ["Back up the key folder (", { c: keys }, "). It is your address: if it is lost, so is the address, for good. Copying the folder does not work, because your own account cannot read the keys in it" +
+        (podman ? "; they belong to a helper user ID that Podman gives the container, and podman unshare runs the command as that user. Run: " : ". Run, from that folder: "),
+        { c: asOwner + " hiddenforge backup --keys " + R.shlexQuote(keys) + " --out ./keys-backup.tar.age" },
+        ". It asks for a passphrase and writes one encrypted file. Keep that file and the passphrase somewhere other than this computer."],
       ["To remove everything later, see \"Uninstall\" below (it is also in README.txt)."]
     ])];
   }
@@ -248,7 +255,7 @@
         "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down" :
         "docker compose -f compose.yml -f compose.service.yml down" }),
       podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it." }) : null,
-      el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (copy " + state.keys + " somewhere safe) if you may want it again." }),
+      el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (see the backup step above) if you may want it again." }),
       el("div", { text: podman ?
         "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :
         "The keys belong to the container's tor user (uid 100), so deleting them takes sudo:" }),

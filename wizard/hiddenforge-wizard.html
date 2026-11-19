@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ay4zOWWJ0u0BgzAbxuaf0n1EKZ1eTmDBaLqPo3Hlb1g='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7dQYcscO5XrmKZAn9CZD/GFkLmiK79sNRrGk9Xsky3s='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -480,8 +480,17 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
       "echo \"The address WORKS only once 'hiddenforge status' reports ready: true (Tor\"\n" +
       'echo "must publish it to the network first; a few minutes on a first boot)."\n' +
       'echo "BACK UP THE ENTIRE ' + disp + ' DIRECTORY. It IS your address."\n' +
+      'echo "Copying it copies nothing you can read; README.txt has the command that works."\n' +
       'echo "================================================================="\n';
   }
+
+  // What starts a command inside the running tor container, for the engine (README.txt and the page).
+  function composeExec(runtime) {
+    return (runtime === "podman" ? "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock " : "") +
+      "docker compose -f compose.yml -f compose.service.yml exec";
+  }
+  var CLI_URL = "https://sambent.dev/sam/HiddenForge/raw/branch/master/scripts/hiddenforge";
+  var CLI_INSTALL = "sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge";
 
   function renderReadme(services, o) {
     var svc = sortedServices(services);
@@ -492,6 +501,17 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
       "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n" +
       "(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down)" :
       "docker compose -f compose.yml -f compose.service.yml down";
+    var podman = o.runtime === "podman";
+    var execCmd = composeExec(o.runtime);
+    var backUpHow = podman ?
+      "Do not copy the folder: its service folders belong to one of your subordinate uids\n" +
+      "(the container's tor user), so your own account copies nothing from them. `podman\n" +
+      "unshare` runs the command in the user namespace where you own them; it writes one\n" +
+      "encrypted file (it asks for a passphrase):" :
+      "Do not copy the folder: its service folders belong to the container's tor user\n" +
+      "(uid 100), so your own account copies nothing from them. This command can read them\n" +
+      "and writes one encrypted file (it asks for a passphrase):";
+    var asOwner = podman ? "podman unshare" : "sudo";
     var deleteKeys = o.runtime === "podman" ?
       "The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n" +
       "(which enters the user namespace where you own them) deletes them:\n  podman unshare rm -r " + shlexQuote(o.keys) :
@@ -505,17 +525,34 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
       "Where the addresses live\n------------------------\n" +
       "  " + o.keys + "/<service>/hostname   <- Tor's own hostname file\n" +
       "  " + o.keys + "/<service>.onion      <- world-readable copy written at startup\n\n" +
-      "Read one any time, from this folder:\n  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
+      "Read one any time, from this folder:\n  " + execCmd + " " + shlexQuote(o.container) + " hiddenforge show --name <service>\n" +
+      'or with the hiddenforge command (see "The hiddenforge command" below):\n' +
+      "  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
       "Services: " + names + "\n\n" +
+      "Back up the keys\n----------------\n" +
       "BACK UP THE ENTIRE " + o.keys + " DIRECTORY. A key IS a .onion address.\n" +
       "Losing it loses that address permanently.\n\n" +
+      backUpHow + "\n" +
+      "  " + asOwner + " hiddenforge backup --keys " + shlexQuote(o.keys) + " --out ./keys-backup.tar.age\n" +
+      "Keep that file, and the passphrase, somewhere other than this machine. To bring the\n" +
+      "address back (after an uninstall, or on a new machine), put the folder back and restore:\n" +
+      "  mkdir -p " + shlexQuote(o.keys) + "\n" +
+      "  hiddenforge restore --keys " + shlexQuote(o.keys) + " --input ./keys-backup.tar.age\n" +
+      "(If a container already used that folder, put " + asOwner + " in front of the restore command.)\n\n" +
+      "The hiddenforge command\n-----------------------\n" +
+      "The hiddenforge commands that run on this machine (backup, restore, show --keys) need\n" +
+      "its command-line tool: one Python 3.10+ file with nothing else to install (backups also\n" +
+      "need age or gpg). Install it where sudo also finds it:\n" +
+      "  curl -O " + CLI_URL + "\n" +
+      "  " + CLI_INSTALL + "\n\n" +
       "If a backend is recreated on a different IP, hiddenforge notices and restarts\n" +
       "itself to follow it (this needs the restart policy the fragment sets).\n\n" +
       "Uninstall\n---------\n" +
       "From this folder, stop and remove the containers (the key directory stays):\n" +
       "  " + down + "\n\n" +
       "WARNING: deleting the key directory deletes your .onion address(es) for ever.\n" +
-      "Nothing can bring one back. Back up " + o.keys + " first if you may want it again.\n" +
+      "Nothing can bring one back. Back up " + o.keys + ' first (see "Back up the keys" above) if\n' +
+      "you may want it again.\n" +
       deleteKeys + "\n";
   }
 
@@ -588,7 +625,8 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
 
   var api = {
     VERSION: VERSION, generate: generate, parseBackend: parseBackend, portOk: portOk,
-    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps
+    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps,
+    composeExec: composeExec, CLI_URL: CLI_URL, CLI_INSTALL: CLI_INSTALL
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HFRender = api;
@@ -823,14 +861,21 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
     }));
   }
   function afterSteps() {
-    var keys = state.keys, name = state.services[0].name.trim();
+    var keys = state.keys, name = state.services[0].name.trim(), podman = state.runtime === "podman";
+    var asOwner = podman ? "podman unshare" : "sudo";
     return [el("h3", { text: "After you save the files" }), list([
       ["Save all four files in one folder (the output folder from step 4)."],
       ["Put your own compose.yml, the one that starts your app, in that same folder. HiddenForge does not write it."],
       ["Your app must be on the ", { c: "tor-internal" }, " network and must not publish any ports: in compose.yml give its service ", { c: "networks: [tor-internal]" }, " and no ", { c: "ports:" }, " line."],
       ["In that folder run ", { c: "chmod +x deploy.sh && ./deploy.sh" }, ". It prints your .onion address once Tor has published it, usually within a few minutes; the site opens in Tor Browser a little after that."],
-      ["Read the address again any time with ", { c: "hiddenforge show --keys " + R.shlexQuote(keys) + " --name " + name + " --json" }, ", run from that folder."],
-      ["Back up the key folder (", { c: keys }, "). It is your address: if it is lost, so is the address, for good."],
+      ["Read the address again any time, from that folder, with no install: ",
+        { c: R.composeExec(state.runtime) + " " + R.shlexQuote(state.container.trim()) + " hiddenforge show --name " + name }],
+      ["For the backup (next step) you need the hiddenforge command-line tool: one Python 3.10+ file with nothing else to install (backups also need age or gpg). Download it, then install it where sudo also finds it: ",
+        { c: "curl -O " + R.CLI_URL }, " then ", { c: R.CLI_INSTALL }],
+      ["Back up the key folder (", { c: keys }, "). It is your address: if it is lost, so is the address, for good. Copying the folder does not work, because your own account cannot read the keys in it" +
+        (podman ? "; they belong to a helper user ID that Podman gives the container, and podman unshare runs the command as that user. Run: " : ". Run, from that folder: "),
+        { c: asOwner + " hiddenforge backup --keys " + R.shlexQuote(keys) + " --out ./keys-backup.tar.age" },
+        ". It asks for a passphrase and writes one encrypted file. Keep that file and the passphrase somewhere other than this computer."],
       ["To remove everything later, see \"Uninstall\" below (it is also in README.txt)."]
     ])];
   }
@@ -844,7 +889,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
         "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down" :
         "docker compose -f compose.yml -f compose.service.yml down" }),
       podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it." }) : null,
-      el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (copy " + state.keys + " somewhere safe) if you may want it again." }),
+      el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (see the backup step above) if you may want it again." }),
       el("div", { text: podman ?
         "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :
         "The keys belong to the container's tor user (uid 100), so deleting them takes sudo:" }),

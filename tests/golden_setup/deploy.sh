@@ -46,4 +46,5 @@ done
 echo "The address WORKS only once 'hiddenforge status' reports ready: true (Tor"
 echo "must publish it to the network first; a few minutes on a first boot)."
 echo "BACK UP THE ENTIRE ./tor-keys DIRECTORY. It IS your address."
+echo "Copying it copies nothing you can read; README.txt has the command that works."
 echo "================================================================="
