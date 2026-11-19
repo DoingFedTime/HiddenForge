@@ -44,6 +44,30 @@ const SUBCOMMANDS: &[&str] = &[
     "unseal-keys",
     "client-auth",
 ];
+/// What `hiddenforge --help`, `docker run <image> --help` and an unknown command print.
+const HELP: &str = "usage: hiddenforge <command> [options]
+
+With no command, the container runs Tor and the onion services (what it is for).
+Commands that run inside the container, also as `docker run <image> <command>`:
+
+  setup        write a compose fragment, deploy.sh, README.txt and hiddenforge.json
+  show         print the .onion address(es)
+  doctor       check the key directory (the container's own checks run from the host)
+  version      print name, version, contract version
+  info         print the machine contract
+  vanity       search for a vanity .onion prefix
+  backup       encrypted offline backup of the key volume
+  restore      restore a backup
+  rotate       DESTRUCTIVE: archive the identity and start over
+  encrypt-key  encrypt a service key directory at rest (offline)
+  decrypt-key  restore a key directory from its archive
+  unseal-keys  turn key encryption at rest off (stop the service first)
+  client-auth  authorize only the clients you give a key to
+
+`hiddenforge <command> --help` lists a command's options. status, verify-image and
+sbom run on the host, not here (see docs/INTEGRATION.md).
+";
+
 /// Subcommands that read the tor-owned key directories, so they run as tor.
 const AS_TOR: &[&str] = &["show", "doctor"];
 
@@ -140,6 +164,7 @@ fn hiddenforge(args: &[String]) -> i32 {
                 2
             }
         },
+        ("-h" | "--help" | "help", _) => help_or_unknown(cmd),
         _ => {
             if AS_TOR.contains(&cmd.as_str()) && privs::is_root() && root_cannot_reach_keys() {
                 // Rootless Podman without DAC_OVERRIDE: root cannot traverse the
@@ -264,8 +289,7 @@ fn by_name(name: &str, args: &[String]) -> i32 {
     }
 }
 
-/// The image ENTRYPOINT: an operator subcommand, or boot (unknown args boot,
-/// as in 2.x, so a stray argument from an engine never bricks the container).
+/// The image ENTRYPOINT: an operator subcommand, help, or (with no argument) boot.
 fn entrypoint(args: &[String]) -> i32 {
     if let Some((cmd, rest)) = args.split_first() {
         if SUBCOMMANDS.contains(&cmd.as_str()) {
@@ -278,8 +302,27 @@ fn entrypoint(args: &[String]) -> i32 {
             // In the container doctor is always keys-only; cmd_doctor checks nothing else.
             return cli::run(cmd, rest).unwrap_or(2);
         }
+        // Anything else is not a request to run Tor: `docker run <image> --help`, or a
+        // command that does not exist (`status` runs on the host), used to boot a whole
+        // Tor daemon and say nothing.
+        return help_or_unknown(cmd);
     }
     supervisor::run()
+}
+
+/// `--help` prints the help and succeeds; a command that does not exist is refused.
+fn help_or_unknown(cmd: &str) -> i32 {
+    if matches!(cmd, "-h" | "--help" | "help") {
+        print!("{HELP}");
+        return 0;
+    }
+    if matches!(cmd, "status" | "verify-image" | "sbom") {
+        eprintln!("hiddenforge: `{cmd}` runs on the host (it needs the container engine or the registry), not in the image\n");
+    } else {
+        eprintln!("hiddenforge: unknown command {}\n", py::safe_str(cmd));
+    }
+    eprint!("{HELP}");
+    2
 }
 
 /// No process of ours ever writes a core file or can be ptrace-attached by a

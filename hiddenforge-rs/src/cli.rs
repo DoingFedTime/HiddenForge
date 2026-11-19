@@ -119,6 +119,101 @@ fn dest(long: &str) -> String {
     long.trim_start_matches('-').replace('-', "_")
 }
 
+/// What `-h` says about one option: the words the host CLI's `--help` uses for the
+/// same option, so the two read alike.
+fn option_help(prog: &str, long: &str) -> &'static str {
+    let cmd = prog.split_whitespace().nth(1).unwrap_or("");
+    match (cmd, long) {
+        (_, "--json") => "emit one JSON document on stdout; narration goes to stderr",
+        (_, "--keys") => "the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)",
+        ("setup", "--out") => "folder the generated files are written to (default ./hiddenforge-deploy)",
+        ("setup", "--name") => "service name for --backend; it names the key directory (default myapp)",
+        ("setup", "--backend") => "backend service:port (e.g. web:80)",
+        ("setup", "--onion-port") => "port the .onion listens on, for --backend (default 80)",
+        ("setup", "--service") => "name:onionport:host:port (repeatable; multi-service)",
+        ("setup", "--services") => "name:onionport:host:port[,...] (full form, may be multi-service)",
+        ("setup", "--image") => "image the generated compose file runs (default: the published :latest)",
+        ("setup", "--container") => "name of the tor service in the generated compose file (default tor)",
+        ("setup", "--runtime") => "engine the files are written for: docker (default) or podman",
+        ("setup", "--no-root") => "run the container as the tor user (100:101) with no capabilities at all; deploy.sh hands the key directory to 100:101 once",
+        ("setup", "--encrypt-keys") => "keep the onion keys encrypted at rest; the passphrase file is passed as a compose secret (deploy.sh creates one if missing)",
+        ("setup", "--passphrase-file") => "with --encrypt-keys: the passphrase file (default ./key-passphrase.txt)",
+        ("setup", "--force") => "overwrite setup's own output files if they already exist",
+        ("setup", "--non-interactive") => "never prompt; fail if --backend or --service is missing",
+        ("show", "--name") => "show only this service (default: every service in the key directory)",
+        ("show", "--container") => "ask this container (as the tor user) for an address the host cannot read, e.g. under rootless Podman",
+        ("doctor", "--container") => "container name or compose service to check (default tor)",
+        ("doctor", "--keys-only") => "skip docker inspect; check on-disk key hygiene only",
+        ("vanity", "--prefix") => "wanted start of the address: base32 letters a-z and 2-7, up to 12",
+        ("vanity", "--name") => "service name the key is written under (default myapp)",
+        ("vanity", "--out") => "the key directory the key is written to",
+        ("vanity", "--threads") => "CPU threads to use (default: all)",
+        ("vanity", "--force") => "archive an existing key for this name and make a new one",
+        ("vanity", "--uid") => "owner of the files written",
+        ("vanity", "--gid") => "group of the files written",
+        ("vanity", "--bench") => "measure the search speed and estimate times; make no key",
+        ("vanity", "--seconds") => "how long --bench runs (default 5)",
+        ("backup", "--out") => "file the encrypted backup is written to",
+        ("backup", "--tool") | ("restore", "--tool") | ("encrypt-key", "--tool") | ("decrypt-key", "--tool") => {
+            "age (interactive TTY prompt only) | gpg (scriptable, via --passphrase-file)"
+        }
+        ("backup", "--passphrase-file") | ("restore", "--passphrase-file") | ("encrypt-key", "--passphrase-file") | ("decrypt-key", "--passphrase-file") => {
+            "file holding the passphrase (read once, never printed)"
+        }
+        ("backup", "--require-aead") | ("encrypt-key", "--require-aead") | ("decrypt-key", "--require-aead") => {
+            "refuse a CFB+MDC envelope (require authenticated encryption)"
+        }
+        ("restore", "--input") => "the backup file to restore",
+        ("restore", "--force") => "replace key files that already exist",
+        ("rotate", "--confirm") => "must be the literal ROTATE",
+        ("encrypt-key", "--name") | ("decrypt-key", "--name") => {
+            "service whose key directory is encrypted (encrypt-key) or restored (decrypt-key)"
+        }
+        ("encrypt-key", "--delete-plaintext") | ("decrypt-key", "--delete-plaintext") => {
+            "encrypt-key: remove the plaintext key once the archive is checked to decrypt"
+        }
+        ("encrypt-key", "--force") | ("decrypt-key", "--force") => {
+            "encrypt-key: overwrite an existing archive; decrypt-key: move an existing key set aside"
+        }
+        ("client-auth", "--name") => "service the clients are authorized for (default myapp)",
+        ("client-auth", "--client") => "client name, for add and remove",
+        ("unseal-keys", "--name") => "service whose key is decrypted (default myapp)",
+        ("unseal-keys", "--passphrase-file") => "file holding the passphrase the key was sealed with",
+        _ => "",
+    }
+}
+
+/// The `-h` text: the usage line, then each option with its help line.
+fn help_text(prog: &str, specs: &[Opt], usage: &str) -> String {
+    let mut out = format!("{usage}\n");
+    let rows: Vec<(String, &str)> = specs
+        .iter()
+        .map(|s| {
+            let meta = dest(s.long).to_uppercase();
+            let mut names = match s.short {
+                Some(short) if s.kind == Kind::Flag => format!("{short}, {}", s.long),
+                Some(short) => format!("{short} {meta}, {} {meta}", s.long),
+                None if s.kind == Kind::Flag => s.long.to_string(),
+                None => format!("{} {meta}", s.long),
+            };
+            if s.required {
+                names.push_str(" (required)");
+            }
+            (names, option_help(prog, s.long))
+        })
+        .collect();
+    let width = rows.iter().map(|(n, _)| n.len()).max().unwrap_or(0).min(40);
+    out.push_str("\noptions:\n");
+    for (names, help) in rows {
+        if help.is_empty() {
+            out.push_str(&format!("  {names}\n"));
+        } else {
+            out.push_str(&format!("  {names:<width$}  {help}\n"));
+        }
+    }
+    out
+}
+
 /// argparse-compatible parsing: `--opt v`, `--opt=v`, unique-prefix abbreviations.
 fn parse(prog: &str, specs: &[Opt], argv: &[String]) -> Result<Args, i32> {
     let mut a = Args::default();
@@ -147,7 +242,7 @@ fn parse(prog: &str, specs: &[Opt], argv: &[String]) -> Result<Args, i32> {
     while i < argv.len() {
         let arg = &argv[i];
         if arg == "-h" || arg == "--help" {
-            println!("{}", usage());
+            print!("{}", help_text(prog, specs, &usage()));
             std::process::exit(0);
         }
         let attached = (!arg.starts_with("--") && arg.len() > 2)

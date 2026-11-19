@@ -81,6 +81,48 @@ def test_every_operator_command_is_reached(scratch, cmd, prefix):
         assert r.rc == 0 and r.out.startswith(f"usage: hiddenforge {cmd} [-h]"), (r.out, r.err)
 
 
+@pytest.mark.parametrize("flag", ["--help", "-h", "help"])
+def test_the_entrypoint_with_help_prints_it_and_does_not_boot(scratch, flag):
+    """`docker run <image> --help` used to boot a whole Tor daemon."""
+    for args in ([flag], ["run", flag]):
+        r = run("hiddenforge", args, scratch)
+        assert r.rc == 0 and r.err == "", (args, r.err)
+        assert r.out.startswith("usage: hiddenforge <command> [options]")
+        for cmd in SUBCOMMANDS:
+            assert f"  {cmd} " in r.out, cmd
+
+
+@pytest.mark.parametrize("cmd", ["nosuch", "--bogus", "Show"])
+def test_an_unknown_command_to_the_entrypoint_is_refused_not_booted(scratch, cmd):
+    r = run("hiddenforge", ["run", cmd], scratch)
+    assert r.rc == 2 and r.out == ""
+    assert r.err.startswith(f"hiddenforge: unknown command {cmd}\n"), r.err
+    assert "usage: hiddenforge <command> [options]" in r.err
+
+
+@pytest.mark.parametrize("cmd", ["status", "verify-image", "sbom"])
+def test_a_host_command_to_the_entrypoint_says_it_runs_on_the_host(scratch, cmd):
+    r = run("hiddenforge", ["run", cmd], scratch)
+    assert r.rc == 2 and r.out == ""
+    assert r.err.startswith(f"hiddenforge: `{cmd}` runs on the host"), r.err
+
+
+def test_a_command_says_what_each_option_does(scratch):
+    r = run("hiddenforge", ["setup", "--help"], scratch)
+    assert r.rc == 0 and r.out.startswith("usage: hiddenforge setup [-h]")
+    assert "options:" in r.out
+    assert "  --backend BACKEND" in r.out and "backend service:port (e.g. web:80)" in r.out
+    assert "port the .onion listens on, for --backend (default 80)" in r.out
+    # every option of every command has a help line, as on the host
+    for cmd in SUBCOMMANDS:
+        if cmd == "client-auth":
+            continue
+        out = run("hiddenforge", [cmd, "-h"], scratch).out
+        rows = out.split("options:\n", 1)[1].splitlines()
+        bare = [ln for ln in rows if len(re.split(r"\s{2,}", ln.strip())) < 2]
+        assert rows and not bare, (cmd, bare)
+
+
 def test_the_healthcheck_usage(scratch):
     r = run("hiddenforge", ["healthcheck", "--bogus"], scratch)
     assert (r.rc, r.err) == (2, "usage: hiddenforge healthcheck [--json] [--watch-uploads]\n")
