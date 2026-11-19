@@ -370,7 +370,7 @@ def test_demo_publishes_and_show_agrees(workdir):
             st = subprocess.run(
                 [str(CLI), "status", "--container", "tor",
                  "--keys", str(workdir / "tor-keys"), "--json"],
-                capture_output=True, text=True)
+                capture_output=True, text=True, cwd=workdir)
             sdoc = json.loads(st.stdout)
             if sdoc.get("ready"):
                 ready = True
@@ -384,7 +384,7 @@ def test_demo_publishes_and_show_agrees(workdir):
         doc = subprocess.run(
             [str(CLI), "doctor", "--container", "tor",
              "--keys", str(workdir / "tor-keys"), "--json"],
-            capture_output=True, text=True)
+            capture_output=True, text=True, cwd=workdir)
         ddoc = json.loads(doc.stdout)
         assert ddoc["ok"], f"doctor failures: {ddoc.get('failures')}"
         assert any(c["check"].startswith("generated torrc") and c["ok"]
