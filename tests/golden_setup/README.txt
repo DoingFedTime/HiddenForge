@@ -8,9 +8,12 @@ Keys:      ./tor-keys
 
 How to bring it up
 ------------------
-1. Make sure every backend service joins the `tor-internal` network and has no
+1. Put your own compose.yml, with your backend service in it, in this folder next
+   to compose.service.yml. hiddenforge does not write it; deploy.sh and the
+   command in step 3 read it from here.
+2. Make sure every backend service joins the `tor-internal` network and has no
    published ports.
-2. ./deploy.sh   (or: docker compose -f compose.yml -f compose.service.yml up -d)
+3. ./deploy.sh   (or: docker compose -f compose.yml -f compose.service.yml up -d)
 
 Where the addresses live
 ------------------------

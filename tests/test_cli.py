@@ -1315,6 +1315,42 @@ def test_doctor_passes_when_torrc_is_complete(hf, tmp_path, capsys, monkeypatch)
     assert doc["ok"] is True
 
 
+@pytest.mark.parametrize("runtime", ["docker", "podman"])
+def test_deploy_sh_does_not_claim_a_file_that_is_not_there_yet(hf, tmp_path, capsys, runtime):
+    """`<name>.onion` is written once the service is reachable, after deploy.sh
+    prints the address; the script must say so rather than "Persisted to"."""
+    hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", runtime,
+             "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])
+    capsys.readouterr()
+    sh = (tmp_path / "deploy.sh").read_text()
+    assert "Persisted to" not in sh and "exec command above" not in sh
+    assert "./tor-keys/$svc.onion" in sh and "once the service is reachable" in sh
+
+
+def test_podman_deploy_sh_prints_the_command_that_reads_the_address(hf, tmp_path, capsys):
+    hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", "podman",
+             "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])
+    capsys.readouterr()
+    sh = (tmp_path / "deploy.sh").read_text()
+    line = next(ln.strip() for ln in sh.splitlines()
+                if ln.strip().startswith("printf") and "hiddenforge show" in ln)
+    # the printed line, with the shell's own quoting resolved, is a runnable command
+    out = subprocess.run(["bash", "-c", line], env={**os.environ, "svc": "blog"},
+                         capture_output=True, text=True, check=True).stdout
+    assert out == "  hiddenforge show --container tor --keys ./tor-keys --name blog\n"
+
+
+def test_setup_next_steps_put_compose_yml_where_deploy_sh_reads_it(hf, tmp_path, capsys):
+    out = tmp_path / "my deploy"
+    hf.main(["setup", "--backend", "web:80", "-o", str(out)])
+    text = capsys.readouterr().out
+    assert f"in {out}/ next to these files" in text and "your own compose.yml" in text
+    assert f"cd '{out}' && ./deploy.sh" in text
+    assert f"cd '{out}' && docker compose -f compose.yml -f compose.service.yml up -d" in text
+    # the generated README says the same, from inside the folder
+    assert "Put your own compose.yml" in (out / "README.txt").read_text()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # exit-code contract
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1335,6 +1371,14 @@ def test_setup_output_matches_golden(hf, tmp_path, capsys):
             f"{name} drifted from tests/golden_setup/{name}; regenerate the golden "
             "if the change is intended"
         )
+
+
+def test_setup_next_steps_in_the_current_folder_need_no_cd(hf, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    hf.main(["setup", "--backend", "web:80", "-o", "."])
+    text = capsys.readouterr().out
+    assert "in this folder next to these files" in text
+    assert "3. ./deploy.sh" in text and "cd " not in text
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2509,11 +2553,13 @@ def test_client_auth_runs_confined_and_shows_the_key_once(hf, tmp_path, capsys, 
 
 
 def test_podman_deploy_script_points_at_the_published_address_file(hf, tmp_path, capsys):
-    """3.0 writes <name>.onion under rootless Podman too; deploy.sh used to say
-    the address could only be read with the exec command."""
+    """3.0 writes <name>.onion under rootless Podman too; deploy.sh names it as the
+    host-readable copy and prints the command that reads the address meanwhile."""
     rc = hf.main(["setup", "--runtime", "podman", "--backend", "web:80", "--name", "app",
                   "-o", str(tmp_path), "--json"])
     assert rc == 0
     capsys.readouterr()
     script = (tmp_path / "deploy.sh").read_text()
-    assert "/$svc.onion, and " in script and "$svc/hostname (read it with the exec" in script
+    assert "/$svc.onion, written once the service is reachable" in script
+    assert "$svc/hostname belongs to the tor user" in script
+    assert "hiddenforge show --container tor" in script

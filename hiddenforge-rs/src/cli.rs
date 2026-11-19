@@ -1310,9 +1310,17 @@ fi"#
         o.container
     ));
     let persisted = if o.runtime == "podman" {
-        format!("{disp}/$svc.onion, and {disp}/$svc/hostname (read it with the exec command above)")
+        let show_cmd = shlex_quote(&format!(
+            "  hiddenforge show --container {} --keys {keys_q} --name ",
+            o.container
+        ));
+        format!(
+            "        echo \"Address files: {disp}/$svc.onion, written once the service is reachable.\"\n        echo \"({disp}/$svc/hostname belongs to the tor user; the host cannot read it).\"\n        echo \"Read the address now with:\"\n        printf '%s\\n' {show_cmd}\"$svc\"\n"
+        )
     } else {
-        format!("{disp}/$svc/hostname and {disp}/$svc.onion")
+        format!(
+            "        echo \"Address files: {disp}/$svc/hostname now, {disp}/$svc.onion once the service is reachable.\"\n"
+        )
     };
     format!(
         r#"#!/usr/bin/env bash
@@ -1344,8 +1352,7 @@ for svc in {names}; do
     echo "================================================================="
     if [ -n "$onion" ]; then
         echo "$svc .onion: $onion"
-        echo "Persisted to: {persisted}"
-    else
+{persisted}    else
         echo "$svc: no address yet. Container logging is off by design; run"
         printf '%s\n' {status_line}
     fi
@@ -1385,9 +1392,12 @@ Keys:      {keys}
 
 How to bring it up
 ------------------
-1. Make sure every backend service joins the `tor-internal` network and has no
+1. Put your own compose.yml, with your backend service in it, in this folder next
+   to compose.service.yml. hiddenforge does not write it; deploy.sh and the
+   command in step 3 read it from here.
+2. Make sure every backend service joins the `tor-internal` network and has no
    published ports.
-2. ./deploy.sh   (or: {compose_cmd} -f compose.yml -f compose.service.yml up -d)
+3. ./deploy.sh   (or: {compose_cmd} -f compose.yml -f compose.service.yml up -d)
 
 Where the addresses live
 ------------------------
@@ -1698,11 +1708,29 @@ fn cmd_setup(a: &Args) -> i32 {
             println!("Wrote {out}/{f}");
         }
         println!();
+        // deploy.sh and README.txt read compose.yml from the folder they sit in,
+        // so that is where the user's own file goes and where the commands run.
+        let here = match (std::fs::canonicalize(&out), std::fs::canonicalize(".")) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        let where_ = if here {
+            "this folder".to_string()
+        } else {
+            format!("{out}/")
+        };
+        let cd = if here {
+            String::new()
+        } else {
+            format!("cd {} && ", shlex_quote(&out))
+        };
         println!("Next:");
-        println!("  1. Put each backend on the `tor-internal` network, with no ports.");
-        println!("  2. {merge}");
+        println!("  1. Put your own compose.yml, with your backend service in it, in {where_} next to these files. hiddenforge does not write it.");
+        println!("  2. Put each backend on the `tor-internal` network, with no ports.");
+        println!("  3. {cd}./deploy.sh");
+        println!("     (or: {cd}{compose_cmd} -f compose.yml -f compose.service.yml up -d)");
         for (n, _) in &svc {
-            println!("  3. hiddenforge show --json --name {n}");
+            println!("  4. hiddenforge show --json --name {n}");
         }
         Ok(EXIT_OK)
     })();

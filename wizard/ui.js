@@ -235,7 +235,7 @@
         else setTimeout(function () { node.classList.add("visible"); }, 80 + i * 120);
         files.appendChild(node);
       });
-      err.className = "err ok"; err.textContent = "Generated. Save all four files in one folder, then run ./deploy.sh (chmod +x it first).";
+      err.className = "err ok"; err.textContent = "Generated. Save all four files in one folder. Put your own compose.yml, with your backend service in it, in that same folder: hiddenforge does not write it, and deploy.sh reads it from there. Then run ./deploy.sh (chmod +x it first).";
     } catch (e) { err.textContent = "error: " + e.message; }
     return card("step 5", "Your files", "Identical to what `hiddenforge setup` writes for the same answers.",
       [err, files, el("div", { class: "warnbox", text: "Before trusting this page, check its SHA-256 against signatures/ in the signed release. A tampered copy could write a different deploy.sh." })]);

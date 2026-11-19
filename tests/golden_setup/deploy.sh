@@ -30,7 +30,7 @@ for svc in blog; do
     echo "================================================================="
     if [ -n "$onion" ]; then
         echo "$svc .onion: $onion"
-        echo "Persisted to: ./tor-keys/$svc/hostname and ./tor-keys/$svc.onion"
+        echo "Address files: ./tor-keys/$svc/hostname now, ./tor-keys/$svc.onion once the service is reachable."
     else
         echo "$svc: no address yet. Container logging is off by design; run"
         printf '%s\n' '  hiddenforge status --container tor --keys ./tor-keys'
