@@ -116,6 +116,28 @@ and the compose file is unchanged.
 - **`setup`'s address and ready commands follow `--keys`.** `address_command` and
   `ready_command` in `hiddenforge.json`, and the `show` line `setup` prints, named
   no key directory; they add `--keys` when it is not `./tor-keys`.
+- **`unseal-keys` and `client-auth` run the image the stack uses.** They ran the
+  published `:latest`, which is not the stack's version after a pin, a rollback or
+  a newer release. The image is now the one of the container that mounts the key
+  directory (a running container first, stopped ones count), by id, and the
+  command says which. `--image` and `HIDDENFORGE_IMAGE` still win, and `:latest`
+  is used only when no container mounts the directory.
+- **A mistyped option is one line.** argparse printed a usage block of up to ten
+  lines before its error, and under `--json` a script got that text instead of a
+  document. It is now one `error:` line that names `hiddenforge <command> --help`,
+  or one JSON document under `--json` (exit code 2 either way). `--help` is
+  unchanged.
+- **`show` from another folder says what to do.** "key directory tor-keys does not
+  exist" now also says to `cd` into the stack's folder or to pass `--container NAME`
+  or `--keys DIR`, and `--container` reads the key directory that container
+  mounts, as `status` and `doctor` do. `show --name` with no key directory said
+  "not generated yet" and still exits 4, with the same advice.
+- **`vanity --keys <a path that cannot be created>` is an error line.** It printed a
+  Python traceback; it is now `error: cannot create the key directory ...` (exit 1),
+  or a JSON document under `--json`, as `restore` reports the same failure.
+- **`setup` warns when the backend host is `localhost`, `127.x.x.x` or `::1`.**
+  Those names are the Tor container itself, not your app, so Tor would not find it.
+  The setup is still written; the warning is on stderr. The wizard warns too.
 
 ### In the image
 
@@ -125,6 +147,12 @@ and the compose file is unchanged.
   printed nothing. With no argument it still runs the service. `--help` prints the
   command list and exits 0; an unknown command is refused with exit 2 (a host-only
   one says it runs on the host).
+
+- **`client-auth` and `unseal-keys` print an error as one line, not a JSON document,
+  unless `--json` is given.** Inside the image they printed the document to a person
+  at a terminal, as the other commands did before. The host commands always ask the
+  image for JSON, so they are unaffected. A mistyped option inside the image is one
+  line (or a document under `--json`), as on the host.
 
 ### Generated files
 
@@ -145,6 +173,29 @@ and the compose file is unchanged.
   the address for ever and to back it up first, and the command that can delete it
   (`sudo` under Docker; `podman unshare` under rootless Podman, where the keys
   belong to a subordinate uid). The README has the same section.
+- **A re-run of `deploy.sh` under Podman no longer restarts a running stack.**
+  Docker Compose on Podman's socket recreated both containers on every `up -d`,
+  with nothing changed: Podman 4.9 reports a network by its name where Docker
+  reports its id, and Compose reads that as a changed network. The service was
+  gone for about a minute. When every service of the stack already runs,
+  `deploy.sh` now says so and does not run `up`; it prints the command that applies
+  an edited compose file or a newer image (`up -d --force-recreate`). A stack that
+  is not running, or not fully, is started as before. Docker and podman-compose
+  are unchanged.
+- **`README.txt` gives a backup that works.** It said to copy the key folder, which
+  copies nothing for a normal user: the service folders belong to the container's
+  tor user (uid 100), or to one of your subordinate uids under rootless Podman. It
+  now gives `sudo hiddenforge backup --keys ./tor-keys --out ./keys-backup.tar.age`
+  (`podman unshare hiddenforge backup ...` under rootless Podman), the matching
+  `restore`, and how to get the command. It also shows how to read the address with
+  `docker compose ... exec tor hiddenforge show`, which needs no install. The
+  last lines of `deploy.sh` say that copying does not work and point to
+  `README.txt`. Tested on a Docker install and on a rootless Podman `--no-root`
+  install: backed up, uninstalled, restored, started again with the same address.
+- **`README.txt` (Podman) says how to remove the networks `podman-compose` leaves.**
+  `podman-compose down` removes the containers and keeps the two networks it made,
+  `<project>_tor-internal` and `<project>_tor-external`; the file now gives the
+  `podman network rm` command for them. Docker Compose removes its own.
 - **`deploy.sh` says only what is true.** It printed "Persisted to: ./tor-keys/NAME.onion"
   before that file exists (Tor writes it once the service is reachable); it now says
   it appears then. Under Podman it also said "read it with the exec command above"
@@ -179,6 +230,10 @@ and the compose file is unchanged.
   `setup --force`.
 - signatures/README.md no longer offers `pqsign` as a verifier to install: OpenSSL
   3.5 or later, or `hiddenforge verify-image`.
+- The README's Uninstall section says to back the keys up with `hiddenforge backup`
+  (and gives the command for Docker and for rootless Podman, and the `restore` that
+  brings the address back) before deleting them, and how to remove the networks
+  `podman-compose` leaves.
 
 ### Setup wizard
 
@@ -219,6 +274,27 @@ and the compose file is unchanged.
   `hiddenforge.json` contradicts.
 - **Reduced motion is respected.** With "reduce motion" set in the system, the
   header text appears at once and the fade-in and hover movement are off.
+- **The backup step gives the command that works.** It said to copy the key folder,
+  which copies nothing. It now gives `hiddenforge backup` (with `sudo`, or `podman
+  unshare` under Podman, and why), how to download and install the command, and how
+  to read the address without installing anything.
+- **Step 2 lists what each engine needs.** For Podman: Podman itself, Docker Compose
+  v2 with Podman's socket switched on or podman-compose (and the two limits it
+  skips), and what brings the stack back after a reboot. For Docker: the engine with
+  its compose plugin.
+- **A backend host of `localhost`, `127.0.0.1` or `::1` is allowed, with a
+  warning** that follows the typing and is repeated in step 5: it is the Tor
+  container itself, not your app.
+- **Plain words for `podman unshare` and `hiddenforge.json`.** The step 3 and
+  uninstall texts explain them instead of naming them, and step 5 says what the one
+  difference from `hiddenforge setup` is in the file it affects.
+- **The check of the page is at the top of every step, and says what it needs.** It
+  was at the bottom of step 5 and needed git and a release tag that does not exist
+  until the release. It is now one command that needs bash and curl and compares the
+  page with the file at the release tag by its address (the git form is given too),
+  and it says it works once the release is published.
+- Option descriptions are no longer set in capitals, and long commands wrap on a
+  phone instead of widening the page.
 
 ---
 
