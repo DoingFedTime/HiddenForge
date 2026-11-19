@@ -2209,7 +2209,8 @@ fi"""
         key_mode = f"chmod 700 {keys_q} 2>/dev/null || :\n"
     else:
         key_mode = ("# Traverse-only for the container's tor user (uid 100), as the container "
-                    "sets it;\n# never 0700, which would lock a running container out of its keys.\n"
+                    "sets it;\n# never 0700, which would lock a running container out of "
+                    "its keys.\n"
                     f"chmod 751 {keys_q} 2>/dev/null || :\n")
     # No-root mode: the key directory must belong to the tor user (100:101)
     # before the container starts, since nothing inside it may chown.
@@ -2330,12 +2331,14 @@ def render_readme_txt(services: dict[str, list[str]], image: str, keys_dir: str,
                 "-f compose.yml -f compose.service.yml down\n"
                 "(That is what deploy.sh uses. If you brought it up with podman-compose, "
                 "use\n  podman-compose -f compose.yml -f compose.service.yml down)")
-        delete_keys = ("The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n"
-                       "(which enters the user namespace where you own them) deletes them:\n"
+        delete_keys = ("The keys belong to a subordinate uid of yours, not to you, so "
+                       "`podman unshare`\n(which enters the user namespace where you own them) "
+                       "deletes them:\n"
                        f"  podman unshare rm -r {keys_q}")
     else:
         down = "docker compose -f compose.yml -f compose.service.yml down"
-        delete_keys = ("The keys belong to the container's tor user (uid 100), so deleting them needs "
+        delete_keys = ("The keys belong to the container's tor user (uid 100), so deleting "
+                       "them needs "
                        f"sudo:\n  sudo rm -r {keys_q}")
     return f"""hiddenforge, your setup
 =========================

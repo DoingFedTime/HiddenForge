@@ -965,7 +965,7 @@ fn cmd_doctor(a: &Args) -> i32 {
         checks.push(check(
             false,
             "key directory exists",
-            &format!("{keys} not found"),
+            &format!("{keys} not found; pass --keys with the folder your compose file mounts as the keys"),
             "fail",
         ));
     } else {

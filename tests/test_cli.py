@@ -1870,7 +1870,7 @@ def test_deploy_sh_leaves_the_key_directory_traversable_on_every_run(
         assert r.returncode == 0, r.stderr
         assert stat.S_IMODE((out / "tor-keys").stat().st_mode) == 0o751
     # a directory the container already opened up is never closed by a re-run
-    os.chmod(out / "tor-keys", 0o755)
+    os.chmod(out / "tor-keys", 0o755)  # noqa: S103 - the mode a plain mkdir leaves
     r = _run_deploy_sh(hf, out, fake_docker_path)
     capsys.readouterr()
     assert r.returncode == 0 and stat.S_IMODE((out / "tor-keys").stat().st_mode) & 0o001
