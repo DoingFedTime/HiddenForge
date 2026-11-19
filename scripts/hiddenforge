@@ -1422,6 +1422,34 @@ def _append_key_checks(checks: list[dict], keys: Path) -> list[str]:
     return closed
 
 
+def _append_keys_traversable_check(checks: list[dict], keys: Path, no_root: bool) -> None:
+    """FAIL when the container's tor user (uid 100) cannot enter the key directory.
+
+    A root-started container reaches its keys as "other": the host user owns the
+    directory, so it must be traversable (0751, which the container itself sets).
+    Mode 0700 on a directory the host user or root owns locks it out: Tor cannot
+    open the service directory, nothing is published and the healthcheck fails,
+    while every other check still passes. A no-root container IS the tor user, so
+    this does not apply there; a directory owned by someone else (the tor user's
+    own, or a subuid) cannot be judged from here.
+    """
+    if no_root:
+        return
+    try:
+        st = os.lstat(keys)
+    except OSError:
+        return
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid not in (os.getuid(), 0):
+        return
+    mode = stat.S_IMODE(st.st_mode)
+    ok = bool(mode & 0o001)
+    checks.append(_check(
+        ok, "the container's tor user can enter the key directory",
+        f"mode={oct(mode)}" if ok else
+        f"mode={oct(mode)} and it belongs to the host user, so the container's tor "
+        f"user (uid 100) cannot traverse it; run `chmod 751 {shlex.quote(str(keys))}`"))
+
+
 def _append_in_container_key_checks(checks: list[dict], container: str | None,
                                     closed: list[str],
                                     configured: set[str] | None = None) -> None:
@@ -1879,6 +1907,18 @@ def cmd_doctor(args) -> int:
         checks.append(_check(
             not missing_directives, "generated torrc contains every hardening directive",
             "missing: " + "; ".join(missing_directives) if missing_directives else "all present"))
+
+    # Healthy by the engine's own account. A container that cannot reach its keys
+    # (see below) or whose address is not published ends up "unhealthy" here; doctor
+    # used to say PASS over it, since it looked only at how the container was made.
+    health = ((info.get("State") or {}).get("Health") or {}).get("Status")
+    if health:
+        checks.append(_check(
+            health == "healthy", "the container is healthy",
+            f"the engine's health status is {health!r}"
+            + ("; run `hiddenforge status` to see why" if health == "unhealthy" else ""),
+            severity="warn" if health == "starting" else "fail"))
+    _append_keys_traversable_check(checks, Path(args.keys), no_root)
 
     # On-disk key hygiene: from the host where it can see, from inside the
     # container for the service directories only the tor user may enter.

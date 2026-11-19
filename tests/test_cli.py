@@ -1430,7 +1430,7 @@ def test_doctor_flags_missing_torrc_directive(hf, tmp_path, capsys, monkeypatch)
 
 
 def test_doctor_passes_when_torrc_is_complete(hf, tmp_path, capsys, monkeypatch):
-    os.chmod(tmp_path, 0o700)
+    os.chmod(tmp_path, 0o751)  # noqa: S103 - what the container sets; 0700 would fail
     torrc = "\n".join(hf.HARDENING_DIRECTIVES)
     monkeypatch.setattr(hf, "_docker_inspect", lambda c: (_fake_inspect(), None))
     monkeypatch.setattr(hf, "_resolve_container", lambda c: "cid")

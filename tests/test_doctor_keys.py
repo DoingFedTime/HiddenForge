@@ -38,14 +38,18 @@ def closed_keys(tmp_path):
     os.chmod(keys / "app", 0o700)
 
 
-def _doctor(hf, monkeypatch, capsys, keys, in_container, torrc_services=("app",)):
+def _doctor(hf, monkeypatch, capsys, keys, in_container, torrc_services=("app",),
+            health=None, config_user=""):
     info = {"HostConfig": {"CapDrop": ["ALL"],
                            "CapAdd": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"],
                            "SecurityOpt": ["no-new-privileges:true"],
                            "ReadonlyRootfs": True, "PidsLimit": 256,
                            "Memory": 1, "MemorySwap": 1, "LogConfig": {"Type": "none"},
                            "RestartPolicy": {"Name": "unless-stopped"}},
-            "NetworkSettings": {"Ports": {}}, "State": {"Running": True}}
+            "NetworkSettings": {"Ports": {}}, "State": {"Running": True},
+            "Config": {"User": config_user}}
+    if health:
+        info["State"]["Health"] = {"Status": health}
     asked = []
 
     def exec_json(container, argv):
@@ -302,3 +306,45 @@ def test_a_configured_service_the_container_is_silent_about_still_fails(
     rc, _doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, inner)
     assert rc == hf.EXIT_FAIL
     assert checks["key modes for app"]["severity"] == "fail"
+
+
+def test_a_key_directory_the_container_cannot_enter_fails_doctor(hf, monkeypatch, capsys,
+                                                                  closed_keys):
+    """Re-running deploy.sh used to chmod the directory to 0700. The container's tor
+    user (uid 100) could no longer traverse it, nothing was published and the
+    container went unhealthy, while doctor said PASS."""
+    os.chmod(closed_keys, 0o700)
+    rc, doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner())
+    name = "the container's tor user can enter the key directory"
+    assert rc == hf.EXIT_FAIL and name in doc["failures"]
+    assert "chmod 751" in checks[name]["detail"]
+
+
+def test_a_traversable_key_directory_passes_that_check(hf, monkeypatch, capsys, closed_keys):
+    _rc, _doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner())
+    assert checks["the container's tor user can enter the key directory"]["ok"] is True
+
+
+def test_a_no_root_container_is_the_tor_user_so_0700_is_right(hf, monkeypatch, capsys,
+                                                               closed_keys):
+    os.chmod(closed_keys, 0o700)
+    _rc, _doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner(),
+                                   config_user="100:101")
+    assert "the container's tor user can enter the key directory" not in checks
+
+
+def test_an_unhealthy_container_fails_doctor(hf, monkeypatch, capsys, closed_keys):
+    rc, doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner(),
+                                 health="unhealthy")
+    assert rc == hf.EXIT_FAIL and "the container is healthy" in doc["failures"]
+    assert "hiddenforge status" in checks["the container is healthy"]["detail"]
+
+
+def test_a_starting_container_is_a_warning_and_a_healthy_one_passes(hf, monkeypatch, capsys,
+                                                                     closed_keys):
+    rc, doc, _checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner(),
+                                  health="starting")
+    assert rc == 0 and "the container is healthy" in doc["warnings"]
+    _rc, _doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner(),
+                                   health="healthy")
+    assert checks["the container is healthy"]["ok"] is True
