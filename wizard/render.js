@@ -12,10 +12,16 @@
   var SECRET_FILE = "hs_ed25519_secret_key";
 
   // ── validators (scripts/hiddenforge) ─────────────────────────────────────
-  var NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  // Each rule is stated once, as constants. The patterns, the CLI-worded errors that
+  // generate() throws and the plain-language messages the page shows (check, below)
+  // are all built from them, so they cannot disagree.
+  var NAME_MAX = 63;
+  var HOST_MAX = 253;
+  var PORT_MIN = 1, PORT_MAX = 65535;
+  var NAME_RE = new RegExp("^[a-z0-9][a-z0-9-]{0," + (NAME_MAX - 1) + "}$");
   var CONTAINER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
   var IMAGE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$/;
-  var HOST_RE = /^[a-zA-Z0-9._-]{1,253}$/;
+  var HOST_RE = new RegExp("^[a-zA-Z0-9._-]{1," + HOST_MAX + "}$");
 
   function pyRepr(s) {
     var q = (s.indexOf("'") >= 0 && s.indexOf('"') < 0) ? '"' : "'";
@@ -36,7 +42,7 @@
   function validateName(n) {
     if (!NAME_RE.test(n)) {
       throw new Error("invalid service name " + pyRepr(n) + ": lowercase letters, digits and hyphens " +
-        "only, must start alphanumeric, max 63 chars (it becomes a directory under the key volume)");
+        "only, must start alphanumeric, max " + NAME_MAX + " chars (it becomes a directory under the key volume)");
     }
     return n;
   }
@@ -63,15 +69,43 @@
     }
     return v;
   }
-  function portOk(s) { return /^[0-9]+$/.test(s) && +s >= 1 && +s <= 65535; }
+  function portOk(s) { return /^[0-9]+$/.test(s) && +s >= PORT_MIN && +s <= PORT_MAX; }
   function parseBackend(b) {
     var i = b.lastIndexOf(":");
     if (i < 0) throw new Error("--backend must be host:port, got " + pyRepr(b));
     var host = b.slice(0, i), port = b.slice(i + 1);
-    if (!host || !portOk(port)) throw new Error("--backend must be host:port with port 1-65535, got " + pyRepr(b));
+    if (!host || !portOk(port)) {
+      throw new Error("--backend must be host:port with port " + PORT_MIN + "-" + PORT_MAX + ", got " + pyRepr(b));
+    }
     if (!HOST_RE.test(host)) throw new Error("invalid backend host " + pyRepr(host));
     return [host, port];
   }
+
+  // The same rules for a person filling in a field: null when the value is fine, otherwise
+  // a plain sentence that says what is allowed. The page (ui.js) shows these as they are.
+  var check = {
+    name: function (v) {
+      v = (v || "").trim();
+      if (!v) return "Give this service a name.";
+      if (!NAME_RE.test(v)) {
+        return "Use only lowercase letters, digits and hyphens (a-z, 0-9, -). Start with a letter or digit. " +
+          "Up to " + NAME_MAX + " characters.";
+      }
+      return null;
+    },
+    host: function (v) {
+      v = (v || "").trim();
+      if (!v) return "Enter your app's service name from your compose file, for example web.";
+      if (!HOST_RE.test(v)) {
+        return "Use only letters, digits, dots, hyphens and underscores, with no spaces or colons. " +
+          "Up to " + HOST_MAX + " characters.";
+      }
+      return null;
+    },
+    port: function (v) {
+      return portOk((v || "").trim()) ? null : "Use a whole number from " + PORT_MIN + " to " + PORT_MAX + ".";
+    }
+  };
 
   // ── quoting ───────────────────────────────────────────────────────────────
   function shlexQuote(s) {
@@ -368,7 +402,7 @@
 
   var api = {
     VERSION: VERSION, generate: generate, parseBackend: parseBackend, portOk: portOk,
-    validateName: validateName, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps
+    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HFRender = api;

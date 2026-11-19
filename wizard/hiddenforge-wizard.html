@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rQYShFtoLzpa2YFK1wIImvop0vmmrB6tH1Kx8yf+1IM='; style-src 'sha256-yYAN7swX/xw7Bo2A3kCz36fGhUHHBzwuKlOb2CjddK8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9al0X/CEod680Q6ZNvvzdtxk6qZKPmuppMLQrhDzKxI='; style-src 'sha256-yYAN7swX/xw7Bo2A3kCz36fGhUHHBzwuKlOb2CjddK8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -137,10 +137,16 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
   var SECRET_FILE = "hs_ed25519_secret_key";
 
   // ── validators (scripts/hiddenforge) ─────────────────────────────────────
-  var NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  // Each rule is stated once, as constants. The patterns, the CLI-worded errors that
+  // generate() throws and the plain-language messages the page shows (check, below)
+  // are all built from them, so they cannot disagree.
+  var NAME_MAX = 63;
+  var HOST_MAX = 253;
+  var PORT_MIN = 1, PORT_MAX = 65535;
+  var NAME_RE = new RegExp("^[a-z0-9][a-z0-9-]{0," + (NAME_MAX - 1) + "}$");
   var CONTAINER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
   var IMAGE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$/;
-  var HOST_RE = /^[a-zA-Z0-9._-]{1,253}$/;
+  var HOST_RE = new RegExp("^[a-zA-Z0-9._-]{1," + HOST_MAX + "}$");
 
   function pyRepr(s) {
     var q = (s.indexOf("'") >= 0 && s.indexOf('"') < 0) ? '"' : "'";
@@ -161,7 +167,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
   function validateName(n) {
     if (!NAME_RE.test(n)) {
       throw new Error("invalid service name " + pyRepr(n) + ": lowercase letters, digits and hyphens " +
-        "only, must start alphanumeric, max 63 chars (it becomes a directory under the key volume)");
+        "only, must start alphanumeric, max " + NAME_MAX + " chars (it becomes a directory under the key volume)");
     }
     return n;
   }
@@ -188,15 +194,43 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
     }
     return v;
   }
-  function portOk(s) { return /^[0-9]+$/.test(s) && +s >= 1 && +s <= 65535; }
+  function portOk(s) { return /^[0-9]+$/.test(s) && +s >= PORT_MIN && +s <= PORT_MAX; }
   function parseBackend(b) {
     var i = b.lastIndexOf(":");
     if (i < 0) throw new Error("--backend must be host:port, got " + pyRepr(b));
     var host = b.slice(0, i), port = b.slice(i + 1);
-    if (!host || !portOk(port)) throw new Error("--backend must be host:port with port 1-65535, got " + pyRepr(b));
+    if (!host || !portOk(port)) {
+      throw new Error("--backend must be host:port with port " + PORT_MIN + "-" + PORT_MAX + ", got " + pyRepr(b));
+    }
     if (!HOST_RE.test(host)) throw new Error("invalid backend host " + pyRepr(host));
     return [host, port];
   }
+
+  // The same rules for a person filling in a field: null when the value is fine, otherwise
+  // a plain sentence that says what is allowed. The page (ui.js) shows these as they are.
+  var check = {
+    name: function (v) {
+      v = (v || "").trim();
+      if (!v) return "Give this service a name.";
+      if (!NAME_RE.test(v)) {
+        return "Use only lowercase letters, digits and hyphens (a-z, 0-9, -). Start with a letter or digit. " +
+          "Up to " + NAME_MAX + " characters.";
+      }
+      return null;
+    },
+    host: function (v) {
+      v = (v || "").trim();
+      if (!v) return "Enter your app's service name from your compose file, for example web.";
+      if (!HOST_RE.test(v)) {
+        return "Use only letters, digits, dots, hyphens and underscores, with no spaces or colons. " +
+          "Up to " + HOST_MAX + " characters.";
+      }
+      return null;
+    },
+    port: function (v) {
+      return portOk((v || "").trim()) ? null : "Use a whole number from " + PORT_MIN + " to " + PORT_MAX + ".";
+    }
+  };
 
   // ── quoting ───────────────────────────────────────────────────────────────
   function shlexQuote(s) {
@@ -493,7 +527,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
 
   var api = {
     VERSION: VERSION, generate: generate, parseBackend: parseBackend, portOk: portOk,
-    validateName: validateName, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps
+    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HFRender = api;
@@ -651,28 +685,16 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
        field("output folder name (where you will save these files)", "out")]);
   }
 
-  // Step 1 is checked when the user leaves it, with messages for a person. The
-  // CLI-worded errors from render.js stay as the last gate at Generate.
-  var PORT_MSG = "Use a whole number from 1 to 65535.";
+  // Step 1 is checked when the user leaves it, with messages for a person. The rules and
+  // their wording live in render.js (R.check), beside the patterns generate() enforces;
+  // the CLI-worded errors from there stay as the last gate at Generate.
   function validateServices() {
     var found = {}, first = null;
-    function bad(i, k, msg) { found[i + "." + k] = msg; if (!first) first = "svc:" + i + ":" + k; }
     state.services.forEach(function (s, i) {
-      var name = (s.name || "").trim(), host = (s.host || "").trim();
-      if (!name) bad(i, "name", "Give this service a name.");
-      else {
-        try { R.validateName(name); } catch (e) {
-          bad(i, "name", "Use only lowercase letters, digits and hyphens (a-z, 0-9, -). Start with a letter or digit. Up to 63 characters.");
-        }
-      }
-      if (!R.portOk((s.onion || "").trim())) bad(i, "onion", PORT_MSG);
-      if (!host) bad(i, "host", "Enter your app's service name from your compose file, for example web.");
-      else {
-        try { R.parseBackend(host + ":80"); } catch (e) {
-          bad(i, "host", "Use only letters, digits, dots, hyphens and underscores, with no spaces or colons.");
-        }
-      }
-      if (!R.portOk((s.port || "").trim())) bad(i, "port", PORT_MSG);
+      [["name", s.name], ["onion", s.onion, "port"], ["host", s.host], ["port", s.port]].forEach(function (f) {
+        var msg = R.check[f[2] || f[0]](f[1]);
+        if (msg) { found[i + "." + f[0]] = msg; if (!first) first = "svc:" + i + ":" + f[0]; }
+      });
     });
     return { errors: found, first: first };
   }

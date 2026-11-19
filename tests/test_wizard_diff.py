@@ -118,3 +118,53 @@ def test_wizard_matches_setup(case):
         )
         for f in FILES:
             assert got[f] == Path(out, f).read_text(), f
+
+
+# ── the page's field checks come from render.js, beside the rules ───────────
+
+def _node(js, *args):
+    return json.loads(subprocess.run(
+        [NODE, "-e", js, str(REPO / "wizard/render.js"), *args],
+        check=True, capture_output=True, text=True, timeout=60).stdout)
+
+
+FIELD_VALUES = ["", "  ", "web", "my-app", "My-App", "-app", "a b", "a:b", "a.b_c", "x" * 63,
+                "x" * 64, "x" * 253, "x" * 254, "é", "app\n", "0", "1", "80", "65535", "65536",
+                "8o", "-1", " 80 ", "1.5"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_a_value_the_page_accepts_is_one_generate_accepts_and_the_reverse():
+    """check.name/host/port say null exactly when the CLI-worded validator passes, for
+    the same value, so the page and generate() cannot disagree."""
+    js = (
+        "const R=require(process.argv[1]);const out={};"
+        "for(const v of JSON.parse(process.argv[2])){"
+        " const ok=f=>{try{f();return true}catch(e){return false}};"
+        " out[v]={name:[R.check.name(v)===null, ok(()=>R.validateName(v.trim()))],"
+        "  host:[R.check.host(v)===null, v.trim()!==''&&ok(()=>R.parseBackend(v.trim()+':80'))],"
+        "  port:[R.check.port(v)===null, R.portOk(v.trim())]};}"
+        "process.stdout.write(JSON.stringify(out));"
+    )
+    for value, kinds in _node(js, json.dumps(FIELD_VALUES)).items():
+        for kind, (page, gen) in kinds.items():
+            assert page == gen, (kind, repr(value))
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_the_page_messages_are_built_from_the_rule_constants():
+    js = ("const R=require(process.argv[1]);process.stdout.write(JSON.stringify("
+          "[R.check.name('Bad Name'),R.check.host('a b'),R.check.port('0'),R.check.name('')]))")
+    name, host, port, empty = _node(js)
+    assert "63 characters" in name and "253 characters" in host
+    assert "from 1 to 65535" in port and empty == "Give this service a name."
+    render = (REPO / "wizard/render.js").read_text()
+    assert "max 63" not in render and "{0,62}" not in render and "{1,253}" not in render
+
+
+def test_ui_js_holds_no_copy_of_the_validation_rules():
+    ui = (REPO / "wizard/ui.js").read_text()
+    for stale in ("lowercase letters", "65535", "parseBackend(host", "digits, dots"):
+        assert stale not in ui, stale
+    assert "R.check.name" in ui or "R.check[" in ui
+

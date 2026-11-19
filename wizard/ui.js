@@ -150,28 +150,16 @@
        field("output folder name (where you will save these files)", "out")]);
   }
 
-  // Step 1 is checked when the user leaves it, with messages for a person. The
-  // CLI-worded errors from render.js stay as the last gate at Generate.
-  var PORT_MSG = "Use a whole number from 1 to 65535.";
+  // Step 1 is checked when the user leaves it, with messages for a person. The rules and
+  // their wording live in render.js (R.check), beside the patterns generate() enforces;
+  // the CLI-worded errors from there stay as the last gate at Generate.
   function validateServices() {
     var found = {}, first = null;
-    function bad(i, k, msg) { found[i + "." + k] = msg; if (!first) first = "svc:" + i + ":" + k; }
     state.services.forEach(function (s, i) {
-      var name = (s.name || "").trim(), host = (s.host || "").trim();
-      if (!name) bad(i, "name", "Give this service a name.");
-      else {
-        try { R.validateName(name); } catch (e) {
-          bad(i, "name", "Use only lowercase letters, digits and hyphens (a-z, 0-9, -). Start with a letter or digit. Up to 63 characters.");
-        }
-      }
-      if (!R.portOk((s.onion || "").trim())) bad(i, "onion", PORT_MSG);
-      if (!host) bad(i, "host", "Enter your app's service name from your compose file, for example web.");
-      else {
-        try { R.parseBackend(host + ":80"); } catch (e) {
-          bad(i, "host", "Use only letters, digits, dots, hyphens and underscores, with no spaces or colons.");
-        }
-      }
-      if (!R.portOk((s.port || "").trim())) bad(i, "port", PORT_MSG);
+      [["name", s.name], ["onion", s.onion, "port"], ["host", s.host], ["port", s.port]].forEach(function (f) {
+        var msg = R.check[f[2] || f[0]](f[1]);
+        if (msg) { found[i + "." + f[0]] = msg; if (!first) first = "svc:" + i + ":" + f[0]; }
+      });
     });
     return { errors: found, first: first };
   }
