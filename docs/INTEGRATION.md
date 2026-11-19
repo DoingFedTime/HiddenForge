@@ -25,6 +25,10 @@ docker compose -f compose.yml -f ./deploy/compose.service.yml up -d
 hiddenforge show --keys ./tor-keys --name myapp --json
 ```
 
+The generated `./deploy/deploy.sh` runs from its own folder and reads your own
+`compose.yml` (with your backend service) from there, not from the directory you
+ran `setup` in.
+
 `setup` writes four files and edits none of yours:
 
 | File | What it is |
@@ -389,6 +393,12 @@ keys have been replaced fails, however valid the replaced signatures are. To
 verify an image signed by someone else, name their keys explicitly with
 `--allowed-signers FILE` and/or `--mldsa-pub FILE`; the result then says
 `"trust_anchor": "operator-supplied"`.
+
+ML-DSA-65 needs **OpenSSL 3.5 or later** (or `pqsign`) on the machine that runs
+the command. On an older OpenSSL (Ubuntu 24.04 has 3.0) the registry digest
+still matches the signed digest (`"digest_match": true`), but the signature is
+unchecked, so the result is `NOT VERIFIED` with exit 1. See the wiki page
+[Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image).
 
 A hybrid signature with one half unexamined is **not verified**: if the ML-DSA
 signature is missing from the set, or neither OpenSSL 3.5+ nor `pqsign` is

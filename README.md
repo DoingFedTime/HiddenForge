@@ -35,7 +35,8 @@ The full guide is in the [wiki](https://sambent.dev/sam/HiddenForge/wiki).
 curl -O https://sambent.dev/sam/HiddenForge/raw/branch/master/docker-compose.yml
 
 # 2. Make the two edits marked <-- EDIT in docker-compose.yml
-#    - Change MYAPP to your service name (e.g. BLOG, TIPSITE); it appears twice
+#    - Change MYAPP to your service name (e.g. BLOG, TIPSITE); it is the start of
+#      one variable name, MYAPP_TOR_SERVICE_HOSTS
 #    - Replace nginx:alpine with your actual backend image
 
 # 3. Start it
@@ -96,6 +97,10 @@ docker compose -f compose.yml -f ./deploy/compose.service.yml up -d
 # 3. Read the .onion (also written to ./tor-keys/myapp.onion)
 hiddenforge show --keys ./tor-keys --name myapp --json
 ```
+
+The generated `./deploy/deploy.sh` does steps 2 and 3 in one go. It runs from its
+own folder and reads your own `compose.yml`, with your backend service, from
+there: save that file in `./deploy` first.
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
 or later, standard library only, nothing to `pip install`. Install it where
@@ -224,7 +229,10 @@ passphrase file sits on the same disk. Back the passphrase up separately: withou
 it the address is gone. To turn it off (or before rolling back to 2.1.6, which
 cannot read a sealed key), stop the service and run
 `hiddenforge unseal-keys --keys ./tor-keys --name myapp --passphrase-file ./key-passphrase.txt`,
-then remove the passphrase lines from the compose file.
+then remove the passphrase lines from the compose file. With `--no-root` under
+rootless Podman the passphrase file belongs to the tor user's subuid; the
+CLI reads it for you, and `podman unshare cat ./key-passphrase.txt` copies it
+for a backup.
 
 ### Full vanguards
 
@@ -344,9 +352,17 @@ There is no hardware signature for it, so `hiddenforge verify-image` needs
 `--allow-pq-only` and reports `complete: false`.
 
 ```bash
-hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --json
+hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --allow-pq-only --json
 hiddenforge sbom --image sambent.dev/sam/hiddenforge:latest --out hf.spdx.json
 ```
+
+Checking the ML-DSA-65 signature needs **OpenSSL 3.5 or later**, or `pqsign`, on
+the machine that runs the command. On an older OpenSSL (Ubuntu 24.04 ships 3.0)
+the registry digest still matches the signed digest, but the signature is not
+checked, so the command prints `NOT VERIFIED`, says why, and exits 1. That is not
+a verified image; install OpenSSL 3.5+ or `pqsign` and run it again. The
+[Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image)
+page has the steps.
 
 The CLI checks the registry digest against the signed digest, then both
 signatures against the pinned keys, never against keys found in the signature
@@ -541,6 +557,11 @@ What to know before you rely on it:
   the capabilities back to make a permission error go away.
 - **The `<name>.onion` file is written** to the key volume under the Podman
   file too.
+- **`status`, `show` and `doctor` look in Podman as well as Docker**, so no
+  `DOCKER_HOST` is needed for them. When several stacks run a `tor` service they
+  use the one of the current directory's compose project (or
+  `COMPOSE_PROJECT_NAME`); if that does not settle it they stop and list the
+  candidates, and `--container <name>` picks one.
 - **There is no healthcheck under Podman.** Rootless Podman 4.9 never restarts a
   container that has one when no systemd user manager is reachable, and this
   container heals itself by exiting and being restarted.
