@@ -11,8 +11,10 @@ image of its own: its changes ship with 2.1.0.
 
 ## [3.0.2] - 2026-11-19
 
-OpenSSL moves from 3.5.9-r1 to 3.5.9-r2. Pull and recreate: compose files,
-keys and the address stay as they are.
+OpenSSL moves from 3.5.9-r1 to 3.5.9-r2, and the offline setup wizard is
+easier to use on small screens and with a keyboard. Pull and recreate: compose
+files, keys and the address stay as they are. The wizard writes the same files
+as before for the same answers.
 
 ### Dependencies
 
@@ -33,6 +35,25 @@ keys and the address stay as they are.
   build of `zlib` 1.4-r0 under the same name and version as Alpine's, which
   the image keeps using: Alpine's repository is tagged `@alpine` in the
   Dockerfile and only `zlib` and `zlib-dev` are installed from it.
+
+### Setup wizard
+
+- **Cards show without scrolling.** On a short window (a phone on its side, a
+  window 300 pixels tall) a step stayed invisible until you scrolled. A card is
+  now shown as soon as any part of it is on screen.
+- **Labels belong to their fields.** Every input is tied to its label, so a
+  screen reader announces it and a click on the label focuses it. After next,
+  back, add or remove, focus goes to the step heading or the field you were
+  working on instead of the top of the page.
+- **Step 1 is checked when you leave it.** A bad service name, an out-of-range
+  port or an empty backend host stops you on step 1, with a plain message under
+  the field that says what is allowed. Before, the error appeared only at step
+  5.
+- **The backend host starts empty.** It was pre-filled with `web`, so a setup
+  whose backend has another name was wrong without any sign. It now shows `e.g.
+  web` as a hint and has to be filled in.
+- **Reduced motion is respected.** With "reduce motion" set in the system, the
+  header text appears at once and the fade-in and hover movement are off.
 
 ---
 
