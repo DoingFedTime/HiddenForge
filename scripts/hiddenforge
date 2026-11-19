@@ -514,7 +514,10 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 # The engine a container was found under ("engine"), once _resolve_container has looked
 # (see there). One CLI run asks about one container, so one process-wide answer.
-_run_state: dict[str, str | None] = {"engine": None}
+# "resolved" holds what _resolve_container answered for each reference, so a command
+# that resolves the same name several times (status, and show once per service) asks
+# the engines once. main() clears it: a process is one command.
+_run_state: dict = {"engine": None, "resolved": {}}
 
 
 def _engine() -> str | None:
@@ -935,6 +938,27 @@ def _engines_to_search() -> list[str]:
 
 
 def _resolve_container(container: str) -> str | None:
+    """_resolve_container_uncached, asked once per reference per process.
+
+    A command used to probe every engine again for each call: `status` three
+    times, `show` once per service, each probe a docker and a podman process.
+    The answer, including "not found" and "ambiguous", is kept for the run.
+    """
+    cache = _run_state["resolved"]
+    # The directory and project name decide between stacks, so they are part of the question.
+    key = (container, os.getcwd(), os.environ.get("COMPOSE_PROJECT_NAME"))
+    if key not in cache:
+        try:
+            cache[key] = (_resolve_container_uncached(container), None)
+        except AmbiguousContainer as exc:
+            cache[key] = (None, exc)
+    found, error = cache[key]
+    if error is not None:
+        raise error
+    return found
+
+
+def _resolve_container_uncached(container: str) -> str | None:
     """Resolve a container reference: exact id/name, else Compose service label.
 
     With Docker Compose the container is named `<project>-<service>-1`, so
@@ -4144,7 +4168,9 @@ def _harden_streams() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _run_state["engine"] = None  # a run asks about one container; nothing carries over
+    # A run asks about one container; nothing carries over.
+    _run_state["engine"] = None
+    _run_state["resolved"] = {}
     _harden_streams()
     args = build_parser().parse_args(argv)
     try:

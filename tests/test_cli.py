@@ -789,6 +789,7 @@ def _fake_engine(hf, monkeypatch, stacks=None, engine="docker", podman=None, ins
     monkeypatch.setattr(hf.shutil, "which",
                         lambda n: f"/usr/bin/{n}" if n in present else None)
     monkeypatch.setitem(hf._run_state, "engine", None)
+    monkeypatch.setitem(hf._run_state, "resolved", {})
     monkeypatch.delenv("HIDDENFORGE_ENGINE", raising=False)
 
     def run(cmd, **kw):
@@ -927,6 +928,52 @@ def test_ambiguous_stacks_fail_and_list_the_candidates(hf, monkeypatch, tmp_path
     err = doc["error"]
     assert "alpha-tor-1" in err and "bravo-tor-1" in err and "--container" in err
     assert "COMPOSE_PROJECT_NAME" in err
+
+
+def test_a_container_is_resolved_once_however_often_it_is_asked_for(
+        hf, monkeypatch, tmp_path):
+    """`status` resolved three times and `show` once per service, each time
+    running a docker and a podman process to look again."""
+    ids = _fake_engine(hf, monkeypatch, {"alpha": "/srv/a"}, podman={})
+    probes = []
+    run = hf._run
+    monkeypatch.setattr(hf, "_run", lambda cmd, **kw: (probes.append(cmd), run(cmd, **kw))[1])
+    monkeypatch.chdir(tmp_path)
+    assert [hf._resolve_container("tor") for _ in range(3)] == [ids["alpha"]] * 3
+    once = len(probes)
+    assert once > 0
+    hf._run_state.update(resolved={}, engine=None)
+    probes.clear()
+    hf._resolve_container("tor")
+    assert len(probes) == once
+
+
+def test_show_asks_the_engines_once_for_all_its_services(hf, monkeypatch, tmp_path):
+    keys = tmp_path / "keys"
+    for n in ("one", "two", "three"):
+        (keys / n).mkdir(parents=True)
+        os.chmod(keys / n, 0)
+    _fake_engine(hf, monkeypatch, {"alpha": "/srv/a"}, podman={})
+    probes = []
+    run = hf._run
+    monkeypatch.setattr(hf, "_run", lambda cmd, **kw: (probes.append(cmd), run(cmd, **kw))[1])
+    monkeypatch.chdir(tmp_path)
+    try:
+        hf.main(["show", "--container", "tor", "--keys", str(keys)])
+    finally:
+        for n in ("one", "two", "three"):
+            os.chmod(keys / n, 0o700)
+    assert sum(c[:3] == ["docker", "inspect", "tor"] for c in probes) == 1
+    assert sum(c[:3] == ["podman", "inspect", "tor"] for c in probes) == 1
+    assert sum(c[:2] == ["docker", "ps"] for c in probes) == 2   # the two compose labels
+
+
+def test_an_ambiguous_answer_is_remembered_too(hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {"alpha": "/srv/a", "bravo": "/srv/b"})
+    monkeypatch.chdir(tmp_path)
+    for _ in range(2):
+        with pytest.raises(hf.AmbiguousContainer):
+            hf._resolve_container("tor")
 
 
 def test_exact_container_name_is_never_ambiguous(hf, monkeypatch, tmp_path):
