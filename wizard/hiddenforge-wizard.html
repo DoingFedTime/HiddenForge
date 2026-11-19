@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9sSA4j3O4b2KRBZazsbzRDrqNpZPep8MwMRodKb1mYc='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ru4Bn5JeofNKpfzeQw0OsCHHk95dGfTQ5XMx6IrSoIw='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -250,6 +250,24 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
     port: function (v) {
       return portOk((v || "").trim()) ? null : "Use a whole number from " + PORT_MIN + " to " + PORT_MAX + ".";
     }
+  };
+
+  // A backend on the Tor container's own loopback is valid and is written, but Tor will not find an
+  // app that runs in another container there. Not an error: the person is told (the CLI's `setup`
+  // warns on stderr, in the same words).
+  function isLoopback(host) {
+    var h = (host || "").trim().replace(/^\[|\]$/g, "").toLowerCase();
+    if (h === "localhost" || h === "::1") return true;
+    var p = h.split(".");
+    return p.length === 4 && p[0] === "127" && p.every(function (x) { return /^[0-9]+$/.test(x) && +x <= 255; });
+  }
+  function loopbackWarning(host, name) {
+    return "backend host " + host + (name ? " (service " + name + ")" : "") + " is the Tor container itself, " +
+      "not your app. Tor looks for the backend inside its own container, so it will not find an app that " +
+      "runs in another one. Use your app's service name from compose.yml, for example web.";
+  }
+  var warn = {
+    host: function (v) { v = (v || "").trim(); return isLoopback(v) ? loopbackWarning(v) : null; }
   };
 
   // ── quoting ───────────────────────────────────────────────────────────────
@@ -628,7 +646,8 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
 
   var api = {
     VERSION: VERSION, generate: generate, parseBackend: parseBackend, portOk: portOk,
-    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps,
+    validateName: validateName, check: check, warn: warn, isLoopback: isLoopback,
+    loopbackWarning: loopbackWarning, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps,
     composeExec: composeExec, CLI_URL: CLI_URL, CLI_INSTALL: CLI_INSTALL
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -734,12 +753,21 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
   function servicesStep() {
     var list = el("div");
     state.services.forEach(function (s, i) {
+      // A host that is the Tor container itself is allowed, with a warning that follows the typing.
+      var loop = el("div");
+      function setLoopWarning() {
+        loop.textContent = "";
+        var m = R.warn.host(s.host);
+        if (m) loop.appendChild(el("div", { class: "warnbox", role: "note", text: "Warning: " + m }));
+      }
+      setLoopWarning();
       function inp(label, k, ph, hint) {
         var key = i + "." + k;
         var x = el("input", { type: "text", value: s[k], placeholder: ph, spellcheck: "false", autocomplete: "off",
           "data-svc": i, "data-key": k,
           oninput: function () {
             s[k] = x.value;
+            if (k === "host") setLoopWarning();
             if (errors[key]) {   // the message goes away as soon as the user edits the field
               delete errors[key];
               x.removeAttribute("aria-invalid");
@@ -763,6 +791,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
             render("svc:" + Math.min(i, state.services.length - 1));
           } }) : null
       ]));
+      list.appendChild(loop);
     });
     return card("step 1", "What should the .onion serve?",
       "Each service gets its own .onion address. A visitor connects to the onion port; Tor passes the traffic on to your app (the backend) over an internal network with no internet access. Your compose file is the compose.yml you already use to start your app.",
@@ -908,7 +937,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
   }
 
   function generateStep() {
-    var err = el("div", { class: "err" }), files = el("div", { class: "files" }), after = [];
+    var err = el("div", { class: "err" }), files = el("div", { class: "files" }), after = [], warns = [];
     try {
       var out = collect().files;
       var instant = reduceMotion;
@@ -923,10 +952,15 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
         files.appendChild(node);
       });
       err.className = "err ok"; err.textContent = "Generated: four files, below.";
+      state.services.forEach(function (s) {
+        if (R.isLoopback(s.host)) {
+          warns.push(el("div", { class: "warnbox", role: "note", text: "Warning: " + R.loopbackWarning(s.host.trim(), s.name.trim()) }));
+        }
+      });
       after = afterSteps();
     } catch (e) { err.textContent = "error: " + e.message; }
     return card("step 5", "Your files", "The same files `hiddenforge setup` writes for the same answers, except the output_dir line of hiddenforge.json: an absolute path from the command, the folder name you typed here.",
-      [err].concat(after, [files, after.length ? uninstallBox() : null, trustBox()]));
+      [err].concat(warns, after, [files, after.length ? uninstallBox() : null, trustBox()]));
   }
 
   function render(focusTarget) {

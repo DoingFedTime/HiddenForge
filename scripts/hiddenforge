@@ -2500,6 +2500,23 @@ def _parse_service_spec(spec: str) -> tuple[str, str]:
     return sname, f"{onp}:{host}:{port}"
 
 
+def _is_loopback_host(host: str) -> bool:
+    """localhost, 127.x.x.x or ::1: the Tor container's own loopback, never another container."""
+    h = host.strip("[]").lower()
+    if h in ("localhost", "::1"):
+        return True
+    parts = h.split(".")
+    return (len(parts) == 4 and parts[0] == "127"
+            and all(p.isdigit() and int(p) <= 255 for p in parts))
+
+
+def _loopback_warning(name: str, host: str) -> str:
+    return (f"warning: backend host {host} (service {name}) is the Tor container itself, "
+            "not your app. Tor looks for the backend inside its own container, so it will "
+            "not find an app that runs in another one. Use your app's service name from "
+            "compose.yml, for example web.")
+
+
 def cmd_setup(args) -> int:
     try:
         services: dict[str, list[str]] = {}
@@ -2527,6 +2544,12 @@ def cmd_setup(args) -> int:
             host, port = _parse_backend(_prompt("Backend service:port (e.g. web:80)"))
             add(validate_name(args.name or DEFAULT_NAME),
                 f"{args.onion_port}:{host}:{port}")
+
+        for sname, mappings in sorted(services.items()):
+            for mapping in mappings:
+                host = mapping.split(":")[1]
+                if _is_loopback_host(host):
+                    _eprint(_loopback_warning(sname, host))
 
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)

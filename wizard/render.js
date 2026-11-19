@@ -107,6 +107,24 @@
     }
   };
 
+  // A backend on the Tor container's own loopback is valid and is written, but Tor will not find an
+  // app that runs in another container there. Not an error: the person is told (the CLI's `setup`
+  // warns on stderr, in the same words).
+  function isLoopback(host) {
+    var h = (host || "").trim().replace(/^\[|\]$/g, "").toLowerCase();
+    if (h === "localhost" || h === "::1") return true;
+    var p = h.split(".");
+    return p.length === 4 && p[0] === "127" && p.every(function (x) { return /^[0-9]+$/.test(x) && +x <= 255; });
+  }
+  function loopbackWarning(host, name) {
+    return "backend host " + host + (name ? " (service " + name + ")" : "") + " is the Tor container itself, " +
+      "not your app. Tor looks for the backend inside its own container, so it will not find an app that " +
+      "runs in another one. Use your app's service name from compose.yml, for example web.";
+  }
+  var warn = {
+    host: function (v) { v = (v || "").trim(); return isLoopback(v) ? loopbackWarning(v) : null; }
+  };
+
   // ── quoting ───────────────────────────────────────────────────────────────
   function shlexQuote(s) {
     if (s === "") return "''";
@@ -483,7 +501,8 @@
 
   var api = {
     VERSION: VERSION, generate: generate, parseBackend: parseBackend, portOk: portOk,
-    validateName: validateName, check: check, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps,
+    validateName: validateName, check: check, warn: warn, isLoopback: isLoopback,
+    loopbackWarning: loopbackWarning, shlexQuote: shlexQuote, yamlDq: yamlDq, pyDumps: pyDumps,
     composeExec: composeExec, CLI_URL: CLI_URL, CLI_INSTALL: CLI_INSTALL
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

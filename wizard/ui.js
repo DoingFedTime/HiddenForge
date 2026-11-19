@@ -97,12 +97,21 @@
   function servicesStep() {
     var list = el("div");
     state.services.forEach(function (s, i) {
+      // A host that is the Tor container itself is allowed, with a warning that follows the typing.
+      var loop = el("div");
+      function setLoopWarning() {
+        loop.textContent = "";
+        var m = R.warn.host(s.host);
+        if (m) loop.appendChild(el("div", { class: "warnbox", role: "note", text: "Warning: " + m }));
+      }
+      setLoopWarning();
       function inp(label, k, ph, hint) {
         var key = i + "." + k;
         var x = el("input", { type: "text", value: s[k], placeholder: ph, spellcheck: "false", autocomplete: "off",
           "data-svc": i, "data-key": k,
           oninput: function () {
             s[k] = x.value;
+            if (k === "host") setLoopWarning();
             if (errors[key]) {   // the message goes away as soon as the user edits the field
               delete errors[key];
               x.removeAttribute("aria-invalid");
@@ -126,6 +135,7 @@
             render("svc:" + Math.min(i, state.services.length - 1));
           } }) : null
       ]));
+      list.appendChild(loop);
     });
     return card("step 1", "What should the .onion serve?",
       "Each service gets its own .onion address. A visitor connects to the onion port; Tor passes the traffic on to your app (the backend) over an internal network with no internet access. Your compose file is the compose.yml you already use to start your app.",
@@ -271,7 +281,7 @@
   }
 
   function generateStep() {
-    var err = el("div", { class: "err" }), files = el("div", { class: "files" }), after = [];
+    var err = el("div", { class: "err" }), files = el("div", { class: "files" }), after = [], warns = [];
     try {
       var out = collect().files;
       var instant = reduceMotion;
@@ -286,10 +296,15 @@
         files.appendChild(node);
       });
       err.className = "err ok"; err.textContent = "Generated: four files, below.";
+      state.services.forEach(function (s) {
+        if (R.isLoopback(s.host)) {
+          warns.push(el("div", { class: "warnbox", role: "note", text: "Warning: " + R.loopbackWarning(s.host.trim(), s.name.trim()) }));
+        }
+      });
       after = afterSteps();
     } catch (e) { err.textContent = "error: " + e.message; }
     return card("step 5", "Your files", "The same files `hiddenforge setup` writes for the same answers, except the output_dir line of hiddenforge.json: an absolute path from the command, the folder name you typed here.",
-      [err].concat(after, [files, after.length ? uninstallBox() : null, trustBox()]));
+      [err].concat(warns, after, [files, after.length ? uninstallBox() : null, trustBox()]));
   }
 
   function render(focusTarget) {

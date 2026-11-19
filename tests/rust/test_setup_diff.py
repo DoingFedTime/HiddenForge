@@ -57,6 +57,8 @@ CASES = [
         "/srv/pp'x",
     ],
     ["--backend", "web:80", "--encrypt-keys", "--no-root", "--passphrase-file", "pp\nX"],
+    ["--backend", "localhost:80"],
+    ["--service", "a:80:web:80", "--service", "b:81:127.0.0.1:8080", "--service", "c:82:x:1"],
 ]
 
 
@@ -106,3 +108,36 @@ def test_setup_identical(args):
         for f in FILES:
             assert rr[2][f] == rp[2][f], f
             assert rr[3][f] == rp[3][f], f
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--backend", "localhost:80"],
+        ["--backend", "127.0.0.1:80"],
+        ["--service", "a:80:web:80", "--service", "b:81:127.0.0.1:8080"],
+        ["--backend", "web:80"],
+    ],
+    ids=" ".join,
+)
+def test_the_loopback_warning_is_the_same(args):
+    """A backend on the Tor container's own loopback is valid and written, with a warning
+    on stderr: the same words from the image and from the host."""
+    errs = []
+    for prog in ("py", RUST):
+        with tempfile.TemporaryDirectory() as d:
+            cmd = [str(RUST)] if prog == RUST else [sys.executable, str(PY)]
+            p = subprocess.run(
+                [*cmd, "setup", "-o", os.path.join(d, "o"), "--non-interactive", "--json", *args],
+                capture_output=True,
+                text=True,
+                cwd=d,
+                env={"PATH": os.environ["PATH"], "HOME": d},
+                stdin=subprocess.DEVNULL,
+                timeout=60,
+            )
+            assert p.returncode == 0 and json.loads(p.stdout)["ok"] is True
+            errs.append(p.stderr)
+    assert errs[0] == errs[1]
+    loopback = any("127." in a or "localhost" in a for a in args)
+    assert ("warning: backend host" in errs[0]) == loopback

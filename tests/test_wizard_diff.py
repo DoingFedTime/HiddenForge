@@ -174,3 +174,31 @@ def test_the_remove_button_is_aligned_by_the_grid_not_by_a_magic_margin():
     assert "37px" not in css and "subgrid" in css
     assert ".row .rm { grid-column: 5; grid-row: 2; align-self: stretch; }" in css
     assert "37px" not in (REPO / "wizard/ui.js").read_text()
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+@pytest.mark.parametrize(
+    "host",
+    ["localhost", "LOCALHOST", "127.0.0.1", "127.255.255.255", "[::1]", "::1", "web", "127.0.0.256",
+     "127.0.0", "10.0.0.1", "localhost.x", "1127.0.0.1", ""],
+)
+def test_wizard_and_cli_agree_on_a_loopback_backend_host(host):
+    """The page warns about the same hosts, in the same words, as `hiddenforge setup`."""
+    from loader import load_file
+
+    hf = load_file(REPO / "scripts/hiddenforge", "hf_wizard_loopback")
+    js = (
+        "const r=require(process.argv[1]);const h=process.argv[2];"
+        "process.stdout.write(JSON.stringify([r.isLoopback(h), r.loopbackWarning(h,'svc')]));"
+    )
+    loopback, text = json.loads(
+        subprocess.run(
+            [NODE, "-e", js, str(REPO / "wizard/render.js"), host],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
+    )
+    assert loopback == hf._is_loopback_host(host)
+    assert "warning: " + text == hf._loopback_warning("svc", host)

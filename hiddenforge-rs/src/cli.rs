@@ -1692,6 +1692,19 @@ fn realpath_lenient(p: &str) -> String {
         .unwrap_or(abs)
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim_matches(|c| c == '[' || c == ']').to_lowercase();
+    if h == "localhost" || h == "::1" {
+        return true;
+    }
+    let parts: Vec<&str> = h.split('.').collect();
+    parts.len() == 4
+        && parts[0] == "127"
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && py_isdigit(p) && p.parse::<u32>().is_ok_and(|n| n <= 255))
+}
+
 fn cmd_setup(a: &Args) -> i32 {
     let r = (|| -> Result<i32, (i32, String)> {
         let usage = |e: String| (EXIT_USAGE, e);
@@ -1745,6 +1758,16 @@ fn cmd_setup(a: &Args) -> i32 {
                 validate_name(&name).map_err(usage)?,
                 format!("{onion_port}:{h}:{p}"),
             );
+        }
+        let mut by_name: Vec<&(String, Vec<String>)> = services.iter().collect();
+        by_name.sort_by(|x, y| x.0.cmp(&y.0));
+        for (sname, mappings) in by_name {
+            for m in mappings {
+                let host = m.split(':').nth(1).unwrap_or("");
+                if is_loopback_host(host) {
+                    eprintln!("warning: backend host {host} (service {sname}) is the Tor container itself, not your app. Tor looks for the backend inside its own container, so it will not find an app that runs in another one. Use your app's service name from compose.yml, for example web.");
+                }
+            }
         }
         let out = py_path(a.get("out").unwrap_or("./hiddenforge-deploy"));
         std::fs::create_dir_all(&out).map_err(|e| {

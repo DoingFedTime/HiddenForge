@@ -2152,6 +2152,31 @@ def test_readme_txt_backs_up_with_the_command_not_with_a_copy(hf, tmp_path, caps
     assert "copy ./my keys" not in text
 
 
+@pytest.mark.parametrize("host, loopback", [
+    ("localhost", True), ("LocalHost", True), ("127.0.0.1", True), ("127.1.2.3", True),
+    ("web", False), ("127.0.0.256", False), ("10.0.0.5", False), ("localhost.example", False),
+    ("127.0.0", False)])
+def test_setup_warns_about_a_backend_host_that_is_the_tor_container(
+        hf, tmp_path, capsys, host, loopback):
+    """localhost, 127.0.0.1 and ::1 reach the Tor container itself, never another container:
+    the setup is valid and is written, with the warning on stderr (stdout stays one document
+    under --json)."""
+    rc = hf.main(["setup", "--backend", f"{host}:80", "-o", str(tmp_path), "--json"])
+    cap = capsys.readouterr()
+    assert rc == 0 and json.loads(cap.out)["ok"] is True
+    assert ("warning: backend host " + host in cap.err) is loopback
+    if loopback:
+        assert "not your app" in cap.err and cap.err.count("\n") == 1
+        assert f'"80:{host}:80"' in (tmp_path / "compose.service.yml").read_text()
+
+
+def test_the_loopback_warning_names_the_service_of_each_mapping(hf, tmp_path, capsys):
+    hf.main(["setup", "--service", "a:80:web:80", "--service", "b:81:127.0.0.1:8080",
+             "-o", str(tmp_path), "--json"])
+    err = capsys.readouterr().err
+    assert "warning: backend host 127.0.0.1 (service b)" in err and "service a" not in err
+
+
 def test_podman_deploy_sh_prints_the_command_that_reads_the_address(hf, tmp_path, capsys):
     hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", "podman",
              "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])
