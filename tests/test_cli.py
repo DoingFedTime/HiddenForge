@@ -1916,8 +1916,12 @@ def test_readme_txt_says_how_to_uninstall(hf, tmp_path, capsys, runtime, deleter
     capsys.readouterr()
     text = (tmp_path / "README.txt").read_text()
     tail = text.split("Uninstall\n---------\n", 1)[1]
-    compose = "podman-compose" if runtime == "podman" else "docker compose"
-    assert f"  {compose} -f compose.yml -f compose.service.yml down\n" in tail
+    if runtime == "docker":
+        assert "  docker compose -f compose.yml -f compose.service.yml down\n" in tail
+    else:
+        # the tool that started the stack must stop it: both are given
+        assert "podman.sock docker compose -f compose.yml -f compose.service.yml down\n" in tail
+        assert "  podman-compose -f compose.yml -f compose.service.yml down)" in tail
     assert "WARNING: deleting the key directory deletes your .onion address(es) for ever." in tail
     assert "Back up ./my keys first" in tail
     assert tail.endswith(deleter)

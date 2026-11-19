@@ -485,6 +485,38 @@ losing your .onion address permanently, with no recovery.
 
 ---
 
+## Uninstall
+
+From the folder holding your compose files, stop and remove the containers. The
+key directory stays:
+
+```bash
+docker compose down                       # the shipped compose file
+docker compose -f compose.yml -f compose.service.yml down    # a generated fragment
+# Podman: the tool that started the stack must stop it (they name containers
+# differently). deploy.sh uses Docker Compose on the Podman socket when it can:
+DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down
+podman-compose -f compose.yml -f compose.service.yml down    # if you used podman-compose
+```
+
+**Deleting the key directory deletes your .onion address for ever. Nothing can
+bring it back.** Back it up first (`hiddenforge backup`) if you may want the
+address again. The directory is not yours to delete: its service folders belong to
+the container's tor user (uid 100) under Docker, or to one of your subordinate
+uids under rootless Podman. So:
+
+```bash
+sudo rm -r ./tor-keys                     # Docker
+podman unshare rm -r ./tor-keys           # rootless Podman
+```
+
+Then remove the image (`docker rmi sambent.dev/sam/hiddenforge`) and the files
+`setup` wrote (`compose.service.yml`, `deploy.sh`, `README.txt`,
+`hiddenforge.json`, and `key-passphrase.txt` if you used `--encrypt-keys`; keep a
+copy of that passphrase while any backup of the keys exists).
+
+---
+
 ## Log Handling
 
 Inside the container, Tor runs with `SafeLogging 1` (IPs and .onion addresses

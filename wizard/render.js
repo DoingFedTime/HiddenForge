@@ -328,6 +328,10 @@
     var block = svc.map(function (s) { return "  " + s[0] + ": " + envVar(s[0]) + '="' + s[1].join(",") + '"'; }).join("\n");
     var names = svc.map(function (s) { return s[0]; }).join(", ");
     var composeCmd = o.runtime === "podman" ? "podman-compose" : "docker compose";
+    var down = o.runtime === "podman" ?
+      "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n" +
+      "(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down)" :
+      "docker compose -f compose.yml -f compose.service.yml down";
     var deleteKeys = o.runtime === "podman" ?
       "The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n" +
       "(which enters the user namespace where you own them) deletes them:\n  podman unshare rm -r " + shlexQuote(o.keys) :
@@ -349,7 +353,7 @@
       "itself to follow it (this needs the restart policy the fragment sets).\n\n" +
       "Uninstall\n---------\n" +
       "From this folder, stop and remove the containers (the key directory stays):\n" +
-      "  " + composeCmd + " -f compose.yml -f compose.service.yml down\n\n" +
+      "  " + down + "\n\n" +
       "WARNING: deleting the key directory deletes your .onion address(es) for ever.\n" +
       "Nothing can bring one back. Back up " + o.keys + " first if you may want it again.\n" +
       deleteKeys + "\n";

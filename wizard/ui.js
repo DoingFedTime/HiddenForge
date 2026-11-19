@@ -244,7 +244,10 @@
     return el("div", { class: "warnbox" }, [
       el("h3", { text: "Uninstall" }),
       el("div", { text: "From the folder holding the files, stop and remove the containers (the key folder stays):" }),
-      el("pre", { class: "cmd", text: (podman ? "podman-compose" : "docker compose") + " -f compose.yml -f compose.service.yml down" }),
+      el("pre", { class: "cmd", text: podman ?
+        "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down" :
+        "docker compose -f compose.yml -f compose.service.yml down" }),
+      podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it." }) : null,
       el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (copy " + state.keys + " somewhere safe) if you may want it again." }),
       el("div", { text: podman ?
         "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :

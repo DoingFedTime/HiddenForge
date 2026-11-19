@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9BY3PdXWkI60bLLlb2tpoxFWTxHaQU8Rm4sF+Hczy2c='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UOnXUbZesXT9sTfRoDhiK3UTUHSY/vLeM7FRsblPnUA='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -473,6 +473,10 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
     var block = svc.map(function (s) { return "  " + s[0] + ": " + envVar(s[0]) + '="' + s[1].join(",") + '"'; }).join("\n");
     var names = svc.map(function (s) { return s[0]; }).join(", ");
     var composeCmd = o.runtime === "podman" ? "podman-compose" : "docker compose";
+    var down = o.runtime === "podman" ?
+      "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n" +
+      "(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down)" :
+      "docker compose -f compose.yml -f compose.service.yml down";
     var deleteKeys = o.runtime === "podman" ?
       "The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n" +
       "(which enters the user namespace where you own them) deletes them:\n  podman unshare rm -r " + shlexQuote(o.keys) :
@@ -494,7 +498,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
       "itself to follow it (this needs the restart policy the fragment sets).\n\n" +
       "Uninstall\n---------\n" +
       "From this folder, stop and remove the containers (the key directory stays):\n" +
-      "  " + composeCmd + " -f compose.yml -f compose.service.yml down\n\n" +
+      "  " + down + "\n\n" +
       "WARNING: deleting the key directory deletes your .onion address(es) for ever.\n" +
       "Nothing can bring one back. Back up " + o.keys + " first if you may want it again.\n" +
       deleteKeys + "\n";
@@ -821,7 +825,10 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
     return el("div", { class: "warnbox" }, [
       el("h3", { text: "Uninstall" }),
       el("div", { text: "From the folder holding the files, stop and remove the containers (the key folder stays):" }),
-      el("pre", { class: "cmd", text: (podman ? "podman-compose" : "docker compose") + " -f compose.yml -f compose.service.yml down" }),
+      el("pre", { class: "cmd", text: podman ?
+        "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down" :
+        "docker compose -f compose.yml -f compose.service.yml down" }),
+      podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it." }) : null,
       el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (copy " + state.keys + " somewhere safe) if you may want it again." }),
       el("div", { text: podman ?
         "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :
