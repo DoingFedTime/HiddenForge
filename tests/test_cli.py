@@ -1356,6 +1356,51 @@ def test_errors_are_a_plain_line_without_json_and_a_document_with_it(
     assert doc["ok"] is False and doc["error"] == plain.err.strip()[len("error: "):]
 
 
+# One invalid invocation per subcommand that has a validation error to give.
+# (`info` and `version` take no input that can be wrong.)
+_BAD_INVOCATIONS = {
+    "setup": ["setup", "--backend", "web:80", "--name", "Bad Name", "--non-interactive"],
+    "show": ["show", "--name", "Bad Name"],
+    "status": ["status", "--container", "bad name"],
+    "doctor": ["doctor", "--container", "bad name"],
+    "vanity": ["vanity", "--prefix", "01", "--name", "myapp"],
+    "backup": ["backup", "--keys", "MISSING", "--out", "OUT"],
+    "restore": ["restore", "--input", "MISSING"],
+    "client-auth": ["client-auth", "add", "--name", "Bad Name"],
+    "unseal-keys": ["unseal-keys", "--name", "Bad Name"],
+    "rotate": ["rotate", "--keys", "MISSING"],
+    "encrypt-key": ["encrypt-key", "--name", "Bad Name"],
+    "decrypt-key": ["decrypt-key", "--name", "Bad Name"],
+    "verify-image": ["verify-image", "--sigdir", "MISSING"],
+    "sbom": ["sbom", "--image=--not-an-image"],
+}
+
+
+def test_every_subcommand_has_an_invalid_invocation_in_the_error_test(hf):
+    commands = set(hf._registered_commands()) - {"info", "version"}
+    assert commands == set(_BAD_INVOCATIONS)
+
+
+@pytest.mark.parametrize("command", sorted(_BAD_INVOCATIONS))
+def test_every_subcommands_error_is_one_plain_line_or_a_json_document(
+        hf, tmp_path, capsys, monkeypatch, command):
+    """A person at a terminal got `{"error": ..., "exit_code": 2, "ok": false}` from
+    most commands; only --json asks for the document."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(hf.sys.stdin, "isatty", lambda: False)
+    argv = [str(tmp_path / "missing") if a == "MISSING" else str(tmp_path / "out") if a == "OUT"
+            else a for a in _BAD_INVOCATIONS[command]]
+    rc = hf.main(argv)
+    plain = capsys.readouterr()
+    assert rc not in (0, None) and plain.out == ""
+    assert plain.err.startswith("error: ") and plain.err.count("\n") == 1
+    assert "{" not in plain.err
+    assert hf.main([*argv, "--json"]) == rc
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["ok"] is False and doc["exit_code"] == rc and doc["error"]
+    assert doc["error"] == plain.err.strip()[len("error: "):]
+
+
 def test_show_not_published_yet_is_a_plain_line_without_json(hf, tmp_path, capsys):
     (tmp_path / "myapp").mkdir()
     os.chmod(tmp_path / "myapp", 0)

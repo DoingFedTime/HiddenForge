@@ -733,11 +733,11 @@ def cmd_show(args) -> int:
             entry = _fill_from_container(address_for(keys, args.name), container)
             if entry["source"] == "inconsistent":
                 return _fail(args, EXIT_FAIL, **entry, keys=str(keys),
-                                   error=_inconsistent_error(entry))
+                             error=_inconsistent_error(entry))
             if entry["onion"] is None:
                 return _fail(args, EXIT_NOT_READY, name=args.name, onion=None,
-                                   key_path=entry["key_path"], keys=str(keys),
-                                   error=_not_ready_error(keys, args.name))
+                             key_path=entry["key_path"], keys=str(keys),
+                             error=_not_ready_error(keys, args.name))
             if args.json:
                 return emit_json(EXIT_OK, **entry)
             print(f"{entry['name']} {entry['onion']}")
@@ -749,12 +749,12 @@ def cmd_show(args) -> int:
 
     if not keys.is_dir():
         return _fail(args, EXIT_USAGE, keys=str(keys),
-                           error=f"key directory {keys} does not exist")
+                     error=f"key directory {keys} does not exist")
     if not args.name and not entries:
         # Not listable (0751 by design) and no explicit name: say so clearly
         # rather than reporting an empty volume.
         return _fail(args, EXIT_USAGE, keys=str(keys),
-                           error=f"cannot enumerate services in {keys} (the key volume "
+                     error=f"cannot enumerate services in {keys} (the key volume "
                                  "is 0751, traverse-only); pass --name <service>")
 
     inconsistent = [e for e in entries if e["source"] == "inconsistent"]
@@ -1031,7 +1031,7 @@ def cmd_status(args) -> int:
     info, err = _docker_inspect(container)
     if info is None:
         return _fail(args, EXIT_USAGE, container=container, running=False,
-                           ready=False, error=err)
+                     ready=False, error=err)
 
     state = info.get("State", {}) or {}
     running = bool(state.get("Running"))
@@ -2338,12 +2338,12 @@ def cmd_setup(args) -> int:
         return EXIT_OK
     except (ValueError, EOFError, OSError) as exc:
         if isinstance(exc, EOFError):
-            return emit_json(EXIT_ABORTED, error="aborted at prompt")
+            return _fail(args, EXIT_ABORTED, error="aborted at prompt")
         if isinstance(exc, OSError):
             # The machine contract: one JSON document and a stable exit code,
             # never a traceback, whatever the filesystem does.
-            return emit_json(EXIT_FAIL, error=str(exc))
-        return emit_json(EXIT_USAGE, error=str(exc))
+            return _fail(args, EXIT_FAIL, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -2441,20 +2441,20 @@ def cmd_client_auth(args) -> int:
             raise ValueError(f"invalid client name {args.client!r}: lowercase letters, "
                              "digits, '-' and '_', max 63, not starting with '-'")
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
     keys = Path(args.keys).resolve()
     try:
         validate_keys_dir(str(keys))
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
     if (err := _unmountable(keys)) is not None:
-        return emit_json(EXIT_USAGE, keys=str(keys), error=err)
+        return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
     if not keys.is_dir():
-        return emit_json(EXIT_USAGE, keys=str(keys),
-                         error=f"key directory {keys} does not exist")
+        return _fail(args, EXIT_USAGE, keys=str(keys),
+                     error=f"key directory {keys} does not exist")
     eng = _engine_for_keys(keys, args.name)
     if eng is None:
-        return emit_json(EXIT_USAGE, error="neither docker nor podman found on PATH; "
+        return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                            "client-auth runs inside the image")
     inner = ["client-auth", args.op, "--name", args.name, "--json"]
     if args.client:
@@ -2467,7 +2467,7 @@ def cmd_client_auth(args) -> int:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=900)
     except subprocess.TimeoutExpired:
-        return emit_json(EXIT_FAIL, error="the image did not finish within 15 minutes")
+        return _fail(args, EXIT_FAIL, error="the image did not finish within 15 minutes")
     doc = None
     for line in reversed(proc.stdout.strip().splitlines()):
         try:
@@ -2476,8 +2476,8 @@ def cmd_client_auth(args) -> int:
         except json.JSONDecodeError:
             continue
     if doc is None:
-        return emit_json(EXIT_FAIL, error=f"the image produced no JSON "
-                         f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
+        return _fail(args, EXIT_FAIL, error=f"the image produced no JSON "
+                     f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
     doc["keys"] = str(keys)
     rc = int(doc.get("exit_code", proc.returncode))
     if args.json:
@@ -2528,20 +2528,20 @@ def cmd_unseal_keys(args) -> int:
         if passphrase is None:
             raise ValueError("--passphrase-file is required")
     except (ValueError, OSError, UnicodeDecodeError) as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
     keys = Path(args.keys).resolve()
     try:
         validate_keys_dir(str(keys))
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
     if (err := _unmountable(keys)) is not None:
-        return emit_json(EXIT_USAGE, keys=str(keys), error=err)
+        return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
     if not keys.is_dir():
-        return emit_json(EXIT_USAGE, keys=str(keys),
-                         error=f"key directory {keys} does not exist")
+        return _fail(args, EXIT_USAGE, keys=str(keys),
+                     error=f"key directory {keys} does not exist")
     eng = _engine_for_keys(keys, args.name)
     if eng is None:
-        return emit_json(EXIT_USAGE, error="neither docker nor podman found on PATH; "
+        return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                            "unseal-keys runs inside the image")
     cmd = [eng, "run", "--rm", "-i", "--network", "none", "--read-only",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -2553,7 +2553,7 @@ def cmd_unseal_keys(args) -> int:
         proc = subprocess.run(cmd, input=passphrase + "\n", capture_output=True,
                               text=True, check=False, timeout=900)
     except subprocess.TimeoutExpired:
-        return emit_json(EXIT_FAIL, error="the image did not finish within 15 minutes")
+        return _fail(args, EXIT_FAIL, error="the image did not finish within 15 minutes")
     doc = None
     for line in reversed(proc.stdout.strip().splitlines()):
         try:
@@ -2562,8 +2562,8 @@ def cmd_unseal_keys(args) -> int:
         except json.JSONDecodeError:
             continue
     if doc is None:
-        return emit_json(EXIT_FAIL, error=f"the image produced no JSON "
-                         f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
+        return _fail(args, EXIT_FAIL, error=f"the image produced no JSON "
+                     f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
     doc["keys"] = str(keys)
     if args.json:
         sys.stdout.write(json.dumps(doc, sort_keys=True) + "\n")
@@ -2587,25 +2587,25 @@ def cmd_vanity(args) -> int:
                 f"invalid prefix {args.prefix!r}: use base32 characters a-z and 2-7 "
                 "(no 0,1,8,9), max 12")
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
 
     keys = Path(args.keys).resolve()
     try:
         validate_keys_dir(str(keys))
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
     if (err := _unmountable(keys)) is not None:
-        return emit_json(EXIT_USAGE, keys=str(keys), error=err)
+        return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
     keys.mkdir(parents=True, exist_ok=True)
     target = keys / args.name
     if (target.exists() or target.is_symlink()) and not args.force:
-        return emit_json(EXIT_USAGE, name=args.name, key_dir=str(target),
-                         error=f"{target} already exists; pass --force to archive it "
+        return _fail(args, EXIT_USAGE, name=args.name, key_dir=str(target),
+                     error=f"{target} already exists; pass --force to archive it "
                                "and generate a new address")
 
     eng = _engine()
     if eng is None:
-        return emit_json(EXIT_USAGE, error="neither docker nor podman found on PATH; "
+        return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                            "vanity runs the generator inside the image")
 
     inner = ["vanity", "--prefix", args.prefix,
@@ -2637,8 +2637,8 @@ def cmd_vanity(args) -> int:
             except json.JSONDecodeError:
                 continue
         if doc is None:
-            return emit_json(EXIT_FAIL, error=f"generator produced no JSON "
-                             f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
+            return _fail(args, EXIT_FAIL, error=f"generator produced no JSON "
+                         f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
         doc = _rewrite_key_paths(doc, keys)
         doc["image"] = args.image
         sys.stdout.write(json.dumps(doc, sort_keys=True) + "\n")
@@ -2953,8 +2953,8 @@ def cmd_backup(args) -> int:
         print(f"Plaintext manifest sha256: {src_sha}")
         return EXIT_OK
     except (ValueError, OSError, RuntimeError) as exc:
-        return emit_json(EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
-                         error=str(exc))
+        return _fail(args, EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
+                     error=str(exc))
 
 
 def _decrypt_bytes(tool: str, ciphertext: bytes, passphrase: str | None) -> bytes:
@@ -3245,9 +3245,9 @@ def cmd_restore(args) -> int:
                         continue
                     conflicts.append(str(Path(m.name)))
                 if conflicts and not args.force:
-                    return emit_json(EXIT_FAIL, input=str(src), keys=str(keys),
-                                     tool=tool, conflicts=conflicts,
-                                     error="refusing to overwrite existing key files; "
+                    return _fail(args, EXIT_FAIL, input=str(src), keys=str(keys),
+                                 tool=tool, conflicts=conflicts,
+                                 error="refusing to overwrite existing key files; "
                                            "pass --force")
                 if conflicts:
                     # Unique archive dir, and create the parent of each nested
@@ -3287,8 +3287,8 @@ def cmd_restore(args) -> int:
               + (f" (decrypted an {cipher_mode.upper()} backup)" if cipher_mode else ""))
         return EXIT_OK
     except (ValueError, OSError, RuntimeError, tarfile.TarError) as exc:
-        return emit_json(EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
-                         error=str(exc))
+        return _fail(args, EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
+                     error=str(exc))
 
 
 def _unique_dir(base: Path, suffix: str) -> Path:
@@ -3363,17 +3363,17 @@ def cmd_rotate(args) -> int:
     try:
         keys = Path(args.keys)
         if not keys.is_dir():
-            return emit_json(EXIT_USAGE, keys=str(keys),
-                             error=f"key directory {keys} does not exist")
+            return _fail(args, EXIT_USAGE, keys=str(keys),
+                         error=f"key directory {keys} does not exist")
         if (args.confirm or "").strip() != "ROTATE":
-            return emit_json(EXIT_USAGE, keys=str(keys),
-                             error="refusing to destroy an identity without --confirm ROTATE")
+            return _fail(args, EXIT_USAGE, keys=str(keys),
+                         error="refusing to destroy an identity without --confirm ROTATE")
         if os.path.ismount(keys):
             archived, moved = _rotate_inside(keys)
         else:
             if not os.access(keys, os.W_OK):
-                return emit_json(EXIT_FAIL, keys=str(keys),
-                                 error="key directory is not writable")
+                return _fail(args, EXIT_FAIL, keys=str(keys),
+                             error="key directory is not writable")
             archived = _unique_dir(keys, ".rotated")
             os.rename(keys, archived)
             keys.mkdir(mode=0o700)
@@ -3387,9 +3387,9 @@ def cmd_rotate(args) -> int:
         print(f"{keys} is empty of identities now. {note}")
         return EXIT_OK
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, keys=str(getattr(args, "keys", "")), error=str(exc))
+        return _fail(args, EXIT_USAGE, keys=str(getattr(args, "keys", "")), error=str(exc))
     except OSError as exc:
-        return emit_json(EXIT_FAIL, error=str(exc))
+        return _fail(args, EXIT_FAIL, error=str(exc))
 
 
 def cmd_encrypt_key(args) -> int:
@@ -3502,8 +3502,8 @@ def _encrypt_or_decrypt_dir(args, encrypt: bool) -> int:
             archived = None
             if d.is_dir() and any(d.iterdir()):
                 if not args.force:
-                    return emit_json(
-                        EXIT_FAIL, name=name, key_dir=str(d),
+                    return _fail(
+                        args, EXIT_FAIL, name=name, key_dir=str(d),
                         error=f"{d} already holds a key set; refusing to overwrite "
                               "it. Pass --force to move it aside to "
                               f"{d.name}.replaced-<time> and decrypt into a fresh "
@@ -3532,8 +3532,8 @@ def _encrypt_or_decrypt_dir(args, encrypt: bool) -> int:
                                  if archived else ""))
         return EXIT_OK
     except (ValueError, OSError, RuntimeError, tarfile.TarError) as exc:
-        return emit_json(EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
-                         error=str(exc))
+        return _fail(args, EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
+                     error=str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -3855,7 +3855,7 @@ def cmd_verify_image(args) -> int:
             print("VERIFIED")
         return EXIT_OK if ok else EXIT_FAIL
     except (ValueError, OSError) as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
 
 
 def cmd_sbom(args) -> int:
@@ -3887,8 +3887,8 @@ def cmd_sbom(args) -> int:
         print(f"Wrote {out} ({packages} packages)")
         return EXIT_OK
     except (ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
-        return emit_json(EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
-                         error=str(exc))
+        return _fail(args, EXIT_USAGE if isinstance(exc, ValueError) else EXIT_FAIL,
+                     error=str(exc))
 
 
 # ---------------------------------------------------------------------------
