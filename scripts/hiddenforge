@@ -2601,9 +2601,37 @@ def _non_interactive(args) -> bool:
     return bool(getattr(args, "passphrase_file", None)) or not sys.stdin.isatty()
 
 
+def _read_passphrase_file(path: str) -> bytes:
+    """The bytes of a passphrase file, including one the container's user owns.
+
+    `setup --no-root --encrypt-keys --runtime podman` has deploy.sh hand
+    key-passphrase.txt to the tor user (100:101), because the container reads it
+    as that user and may not run as root. Under rootless Podman that user is a
+    subuid, not the operator, so the operator's own file was unreadable and the
+    README's `unseal-keys --passphrase-file ./key-passphrase.txt` died with
+    "Permission denied". The file stays 0600 and the tor user's: when it belongs
+    to someone else and `podman unshare` is available, the operator reads it
+    through their own user namespace, where those subuids are theirs. That is
+    the same access the README already gives for the key directory.
+    """
+    try:
+        return Path(path).read_bytes()
+    except PermissionError:
+        try:
+            foreign = os.stat(path).st_uid != os.getuid()   # else: a chmod, not a userns
+        except OSError:
+            foreign = False
+        if not (foreign and shutil.which("podman")):
+            raise
+        proc = _run(["podman", "unshare", "cat", "--", path])
+        if proc.returncode != 0:
+            raise
+        return proc.stdout.encode("utf-8")
+
+
 def _passphrase(args) -> str | None:
     if getattr(args, "passphrase_file", None):
-        data = Path(args.passphrase_file).read_bytes()
+        data = _read_passphrase_file(args.passphrase_file)
         if len(data) > 4096:
             raise ValueError("passphrase file too large")
         return data.decode("utf-8").rstrip("\r\n")

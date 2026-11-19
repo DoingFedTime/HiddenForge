@@ -939,6 +939,75 @@ def test_exact_container_name_is_never_ambiguous(hf, monkeypatch, tmp_path):
     assert hf._resolve_container("bravo-tor-1") == "bravo-tor-1"
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# a passphrase file handed to the container's tor user (rootless Podman, --no-root)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _unreadable_passphrase(hf, monkeypatch, tmp_path, *, owner_is_other=True,
+                           podman=True, unshare_rc=0, unshare_out="s3cret\n"):
+    f = tmp_path / "key-passphrase.txt"
+    f.write_text("hidden\n")
+    real = Path.read_bytes
+
+    def read_bytes(self):
+        if self == f:
+            raise PermissionError(13, "Permission denied", str(f))
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    if owner_is_other:
+        monkeypatch.setattr(hf.os, "getuid", lambda: os.stat(f).st_uid + 1)
+    monkeypatch.setattr(hf.shutil, "which", lambda n: "/usr/bin/podman" if podman else None)
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, unshare_rc, unshare_out, "")
+
+    monkeypatch.setattr(hf, "_run", run)
+    return f, calls
+
+
+def test_passphrase_owned_by_the_tor_subuid_is_read_through_podman_unshare(
+        hf, monkeypatch, tmp_path):
+    f, calls = _unreadable_passphrase(hf, monkeypatch, tmp_path)
+    args = type("A", (), {"passphrase_file": str(f)})()
+    assert hf._passphrase(args) == "s3cret"
+    assert calls == [["podman", "unshare", "cat", "--", str(f)]]
+
+
+@pytest.mark.parametrize("kw", [
+    dict(owner_is_other=False),     # the operator's own file: a chmod problem
+    dict(podman=False),             # no user namespace to read it through
+    dict(unshare_rc=1, unshare_out=""),
+])
+def test_passphrase_permission_error_stays_an_error_when_unshare_cannot_help(
+        hf, monkeypatch, tmp_path, kw):
+    f, _ = _unreadable_passphrase(hf, monkeypatch, tmp_path, **kw)
+    args = type("A", (), {"passphrase_file": str(f)})()
+    with pytest.raises(PermissionError):
+        hf._passphrase(args)
+
+
+def test_unseal_keys_reads_the_readme_passphrase_file_form(hf, monkeypatch, tmp_path, capsys):
+    f, calls = _unreadable_passphrase(hf, monkeypatch, tmp_path)
+    keys = tmp_path / "keys"
+    keys.mkdir()
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"], seen["input"] = cmd, kw.get("input")
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(
+            {"ok": True, "exit_code": 0, "unsealed": True}) + "\n", "")
+
+    monkeypatch.setattr(hf, "_engine", lambda: "podman")
+    monkeypatch.setattr(hf.subprocess, "run", fake_run)
+    rc = hf.main(["unseal-keys", "--keys", str(keys), "--name", "myapp",
+                  "--passphrase-file", str(f), "--json"])
+    assert rc == 0 and seen["input"] == "s3cret\n"
+    assert calls == [["podman", "unshare", "cat", "--", str(f)]]
+
+
 def _restart_checks(hf, monkeypatch, capsys, tmp_path, policy, engine,
                     linger="Linger=yes", unit="enabled"):
     os.chmod(tmp_path, 0o700)
