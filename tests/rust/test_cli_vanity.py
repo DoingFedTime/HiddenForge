@@ -342,23 +342,30 @@ def test_valid_name_edges(lab, name):
 @pytest.mark.parametrize(
     "argv,message",
     [
-        ([], "hiddenforge vanity: error: the following arguments are required: --prefix"),
-        (["--prefix"], "hiddenforge vanity: error: argument --prefix: expected one argument"),
+        (
+            [],
+            "error: the following arguments are required: --prefix "
+            "(see hiddenforge vanity --help)",
+        ),
+        (
+            ["--prefix"],
+            "error: argument --prefix: expected one argument (see hiddenforge vanity --help)",
+        ),
         (
             ["--prefix", "a", "--threads", "x"],
-            "hiddenforge vanity: error: argument --threads: invalid int value: 'x'",
+            "error: argument --threads: invalid int value: 'x' (see hiddenforge vanity --help)",
         ),
         (
             ["--prefix", "a", "--seconds", "1.5"],
-            "hiddenforge vanity: error: argument --seconds: invalid int value: '1.5'",
+            "error: argument --seconds: invalid int value: '1.5' (see hiddenforge vanity --help)",
         ),
         (
             ["--prefix", "a", "--bogus"],
-            "hiddenforge vanity: error: unrecognized arguments: --bogus",
+            "error: unrecognized arguments: --bogus (see hiddenforge vanity --help)",
         ),
         (
             ["--prefix", "a", "--json=1"],
-            "hiddenforge vanity: error: argument --json: ignored explicit argument '1'",
+            "error: argument --json: ignored explicit argument '1' (see hiddenforge vanity --help)",
         ),
     ],
 )

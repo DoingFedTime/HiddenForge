@@ -233,9 +233,14 @@ fn parse(prog: &str, specs: &[Opt], argv: &[String]) -> Result<Args, i32> {
         }
         u
     };
+    // One line, or one JSON document under --json (the host CLI's `_usage_failure`): the
+    // usage block argparse prints is up to ten lines, and a script got it instead of JSON.
     let fail = |msg: String| -> i32 {
-        eprintln!("{}", usage());
-        eprintln!("{prog}: error: {msg}");
+        let text = format!("{msg} (see {prog} --help)");
+        if argv.iter().any(|x| x == "--json") {
+            return emit_json(EXIT_USAGE, vec![("error", text.into())]);
+        }
+        eprintln!("error: {text}");
         EXIT_USAGE
     };
     let mut i = 0;

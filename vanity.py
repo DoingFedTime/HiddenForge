@@ -391,8 +391,25 @@ def _emit(rc: int, as_json: bool, payload: dict, human: str) -> int:
     return rc
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse with one line for a mistake, not its usage block: the line, or the JSON
+    document under --json (what `hiddenforge vanity` in the image does)."""
+
+    def parse_args(self, args=None, namespace=None):
+        self._argv = list(sys.argv[1:] if args is None else args)
+        return super().parse_args(args, namespace)
+
+    def error(self, message):
+        text = f"{message} (see {self.prog} --help)"
+        if "--json" in getattr(self, "_argv", []):
+            print(json.dumps({"ok": False, "exit_code": 2, "error": text}, sort_keys=True))
+        else:
+            print(f"error: {text}", file=sys.stderr)
+        self.exit(2)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         prog="vanity.py",
         description="Generate a Tor v3 vanity address inside the hiddenforge image.",
     )

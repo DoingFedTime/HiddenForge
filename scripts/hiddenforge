@@ -4304,8 +4304,34 @@ def _add_json(sp):
                     help="emit one JSON document on stdout; narration goes to stderr")
 
 
+class _UsageError(Exception):
+    """A mistyped command line, as argparse reports it."""
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse, except that a mistake is raised instead of printed.
+
+    argparse prints the whole usage block (ten lines for `setup`) and exits, and under
+    --json a script got that text instead of a document. main() turns the mistake into
+    one line, or one JSON document, like every other error.
+    """
+
+    def error(self, message):
+        raise _UsageError(message)
+
+
+def _usage_failure(argv: list[str], message: str) -> int:
+    commands = _registered_commands()
+    cmd = next((a for a in argv if a in commands), None)
+    text = f"{message} (see hiddenforge{' ' + cmd if cmd else ''} --help)"
+    if "--json" in argv:
+        return emit_json(EXIT_USAGE, error=text)
+    _eprint(f"error: {text}")
+    return EXIT_USAGE
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         prog="hiddenforge",
         description="Hardened Tor v3 onion-service sidecar: operator CLI and machine "
                     "contract.",
@@ -4552,7 +4578,10 @@ def main(argv: list[str] | None = None) -> int:
     _run_state["engine"] = None
     _run_state["resolved"] = {}
     _harden_streams()
-    args = build_parser().parse_args(argv)
+    try:
+        args = build_parser().parse_args(argv)
+    except _UsageError as exc:
+        return _usage_failure(list(sys.argv[1:] if argv is None else argv), str(exc))
     try:
         return args.func(args)
     except KeyboardInterrupt:

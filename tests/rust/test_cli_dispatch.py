@@ -221,12 +221,13 @@ def test_the_parser_rejects_what_argparse_rejects(scratch):
     r = run("hiddenforge", ["version", "--bogus"], scratch)
     assert (
         r.rc == 2
-        and r.err.splitlines()[-1] == "hiddenforge version: error: unrecognized arguments: --bogus"
+        and r.err
+        == "error: unrecognized arguments: --bogus (see hiddenforge version --help)\n"
     )
     r = run("hiddenforge", ["setup", "--runtime", "lxc"], scratch)
     assert r.rc == 2 and r.err.splitlines()[-1] == (
-        "hiddenforge setup: error: argument --runtime: invalid choice: 'lxc' "
-        "(choose from 'docker', 'podman')"
+        "error: argument --runtime: invalid choice: 'lxc' "
+        "(choose from 'docker', 'podman') (see hiddenforge setup --help)"
     )
     r = run("hiddenforge", ["doctor", "--k", "x"], scratch)
     assert r.rc == 2 and "ambiguous option: --k could match --keys, --keys-only" in r.err
@@ -234,7 +235,7 @@ def test_the_parser_rejects_what_argparse_rejects(scratch):
     assert r.rc == 2 and "argument --json: ignored explicit argument '1'" in r.err
     r = run("hiddenforge", ["backup"], scratch)
     assert r.rc == 2 and r.err.splitlines()[-1] == (
-        "hiddenforge backup: error: the following arguments are required: --out"
+        "error: the following arguments are required: --out (see hiddenforge backup --help)"
     )
     r = run("hiddenforge", ["encrypt-key", "--name", "a", "--tool", "openssl"], scratch)
     assert r.rc == 2 and "invalid choice: 'openssl' (choose from 'age', 'gpg')" in r.err
@@ -244,14 +245,14 @@ def test_the_parser_rejects_what_argparse_rejects(scratch):
 def test_key_encryption_commands_require_a_name(scratch, cmd):
     r = run("hiddenforge", [cmd], scratch)
     assert r.rc == 2 and r.err.splitlines()[-1] == (
-        f"hiddenforge {cmd}: error: the following arguments are required: --name"
+        f"error: the following arguments are required: --name (see hiddenforge {cmd} --help)"
     )
 
 
 def test_restore_requires_an_input(scratch):
     r = run("hiddenforge", ["restore"], scratch)
     assert r.rc == 2 and r.err.splitlines()[-1] == (
-        "hiddenforge restore: error: the following arguments are required: --input"
+        "error: the following arguments are required: --input (see hiddenforge restore --help)"
     )
 
 
@@ -259,8 +260,8 @@ def test_restore_requires_an_input(scratch):
 def test_backup_and_restore_name_the_tools_they_accept(scratch, cmd, extra):
     r = run("hiddenforge", [cmd, *extra, "--tool", "bogus"], scratch)
     assert r.rc == 2 and r.err.splitlines()[-1] == (
-        f"hiddenforge {cmd}: error: argument --tool: invalid choice: 'bogus' "
-        "(choose from 'age', 'gpg', 'openssl')"
+        f"error: argument --tool: invalid choice: 'bogus' "
+        f"(choose from 'age', 'gpg', 'openssl') (see hiddenforge {cmd} --help)"
     )
 
 
@@ -268,8 +269,18 @@ def test_backup_and_restore_name_the_tools_they_accept(scratch, cmd, extra):
 def test_vanity_integer_options_are_validated(scratch, flag):
     r = run("hiddenforge", ["vanity", "--prefix", "a", flag, "x"], scratch)
     assert r.rc == 2 and r.err.splitlines()[-1] == (
-        f"hiddenforge vanity: error: argument {flag}: invalid int value: 'x'"
+        f"error: argument {flag}: invalid int value: 'x' (see hiddenforge vanity --help)"
     )
+
+
+def test_a_mistyped_option_is_a_json_document_under_json(scratch):
+    r = run("hiddenforge", ["show", "--bogus", "--json"], scratch)
+    assert r.rc == 2 and r.err == ""
+    assert json.loads(r.out) == {
+        "ok": False,
+        "exit_code": 2,
+        "error": "unrecognized arguments: --bogus --json (see hiddenforge show --help)",
+    }
 
 
 def test_usage_shows_flags_bare_and_value_options_with_their_name(scratch):

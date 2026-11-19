@@ -1667,6 +1667,38 @@ def test_show_container_reads_the_keys_that_container_mounts(hf, monkeypatch, tm
     assert str(stack) in cap.err
 
 
+@pytest.mark.parametrize("argv, message", [
+    (["version", "--bogus"], "unrecognized arguments: --bogus (see hiddenforge version --help)"),
+    (["backup"], "the following arguments are required: --out (see hiddenforge backup --help)"),
+    (["setup", "--runtime", "lxc"],
+     "argument --runtime: invalid choice: 'lxc' (choose from 'docker', 'podman') "
+     "(see hiddenforge setup --help)"),
+    ([], "the following arguments are required: command (see hiddenforge --help)"),
+    (["frobnicate"], "argument command: invalid choice: 'frobnicate'"),
+])
+def test_a_mistyped_command_line_is_one_plain_line(hf, capsys, argv, message):
+    """argparse printed a usage block of up to ten lines before its error and never a JSON
+    document, so a script under --json could not parse it."""
+    rc = hf.main(argv)
+    cap = capsys.readouterr()
+    assert rc == hf.EXIT_USAGE and cap.out == ""
+    lines = cap.err.splitlines()
+    assert len(lines) == 1 and "usage:" not in cap.err
+    assert lines[0].startswith("error: ") and message in lines[0]
+    # the same mistake under --json is one document with the same words
+    rc = hf.main([*argv, "--json"])
+    doc = json.loads(capsys.readouterr().out)
+    assert rc == hf.EXIT_USAGE and doc["ok"] is False and doc["exit_code"] == hf.EXIT_USAGE
+    assert message.split(" (see")[0] in doc["error"] and "usage:" not in doc["error"]
+
+
+def test_help_is_still_the_full_help(hf, capsys):
+    with pytest.raises(SystemExit) as exc:
+        hf.main(["backup", "--help"])
+    assert exc.value.code == 0
+    assert "--passphrase-file" in capsys.readouterr().out
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # commands that run the image against an existing key directory: which engine
 # ─────────────────────────────────────────────────────────────────────────────
