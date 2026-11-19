@@ -314,15 +314,15 @@ MUTATIONS = [
     (
         "setup's README prints the key path unquoted inside a command",
         "scripts/hiddenforge",
-        "    keys_q = shlex.quote(keys_dir)\n    return f\"\"\"hiddenforge, your setup",
-        "    keys_q = keys_dir\n    return f\"\"\"hiddenforge, your setup",
+        "    # lines into a terminal. The prose lines show the value as typed.\n    keys_q = shlex.quote(keys_dir)",
+        "    # lines into a terminal. The prose lines show the value as typed.\n    keys_q = keys_dir",
         "tests/test_cli.py -k 'readme or descriptor'",
     ),
     (
-        "setup's descriptor carries the output path unquoted in merge/bare_command",
+        "setup's descriptor carries the output folder unquoted in merge/bare_command",
         "scripts/hiddenforge",
-        '        fragment_q = shlex.quote(f"{out}/compose.service.yml")',
-        '        fragment_q = f"{out}/compose.service.yml"',
+        '        merge_cmd = f"cd {shlex.quote(str(out))} && {up_cmd}"',
+        '        merge_cmd = f"cd {out} && {up_cmd}"',
         "tests/test_cli.py -k 'readme or descriptor'",
     ),
     (
