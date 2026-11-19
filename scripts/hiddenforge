@@ -1413,6 +1413,35 @@ def _backend_names(env: list | None) -> set[str]:
     return names
 
 
+def _engine_enforces_apparmor(eng: str) -> tuple[bool | None, str]:
+    """Whether the engine that RUNS the container applies AppArmor profiles.
+
+    `docker info` was believed, but a Docker CLI pointed at Podman's
+    docker-compatible socket (what the generated Podman deploy script does)
+    answers `name=apparmor` in SecurityOptions even where Podman has no profile
+    to apply: `podman info` reports `AppArmorEnabled: false` and the Podman
+    compose fragment deliberately names none. Doctor then failed a stack that
+    `setup --runtime podman` had generated. Podman is therefore asked in its own
+    terms, whichever CLI reached it; the answer is None when it cannot be told.
+    """
+    if eng == "docker":
+        version = _run([eng, "version", "--format", "{{json .Server.Components}}"])
+        serving = "podman" if (version.returncode == 0
+                               and "podman engine" in version.stdout.lower()) else "docker"
+    else:
+        serving = eng
+    if serving == "podman":
+        podman = "podman" if shutil.which("podman") else None
+        if podman is None:
+            return None, "the engine is Podman and the podman command is not installed"
+        info = _run([podman, "info", "--format", "{{.Host.Security.AppArmorEnabled}}"])
+        if info.returncode != 0 or info.stdout.strip().lower() not in ("true", "false"):
+            return None, "podman info gave no AppArmorEnabled"
+        return info.stdout.strip().lower() == "true", "podman info"
+    info = _run([eng, "info", "--format", "{{json .SecurityOptions}}"])
+    return (info.returncode == 0 and "apparmor" in info.stdout.lower()), f"{eng} info"
+
+
 def cmd_doctor(args) -> int:
     container = args.container
     checks: list[dict] = []
@@ -1496,17 +1525,20 @@ def cmd_doctor(args) -> int:
     # _docker_inspect above already required an engine, so this is belt-and-braces:
     # do not invoke a binary we have just established is not there.
     eng = _engine()
-    dockerinfo = (_run([eng, "info", "--format", "{{json .SecurityOptions}}"])
-                  if eng else None)
-    host_has_apparmor = bool(dockerinfo and dockerinfo.returncode == 0
-                             and "apparmor" in dockerinfo.stdout.lower())
-    if host_has_apparmor:
+    host_has_apparmor, apparmor_source = (_engine_enforces_apparmor(eng) if eng
+                                          else (None, "no container engine"))
+    if host_has_apparmor is None:
+        checks.append(_check(True, "AppArmor profile is applied",
+                             f"cannot tell whether the engine enforces AppArmor "
+                             f"({apparmor_source}); skipped", severity="warn"))
+    elif host_has_apparmor:
         checks.append(_check(bool(apparmor) and apparmor != "unconfined",
                              "AppArmor profile is applied",
                              f"AppArmorProfile={apparmor!r}"))
     else:
         checks.append(_check(True, "AppArmor profile is applied",
-                             "host has no AppArmor; skipped", severity="warn"))
+                             f"{apparmor_source} reports no AppArmor; skipped",
+                             severity="warn"))
 
     if runtime.get("pids"):
         pids = _as_int(runtime["pids"])     # "max" -> None: no limit applied

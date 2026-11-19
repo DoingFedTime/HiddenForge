@@ -684,6 +684,94 @@ def test_doctor_warns_when_dns_can_leave_the_container(hf, tmp_path, capsys,
     assert check["severity"] == "warn"
 
 
+def _apparmor_check(hf, monkeypatch, capsys, tmp_path, *, cli, server, podman_info,
+                    profile, podman_installed=True):
+    """Run doctor with mocked engine answers; return the AppArmor check and the verdict.
+
+    cli: the command that is run (docker or podman); server: the engine that
+    answers it. A Docker CLI pointed at Podman's socket reports Podman's server
+    components yet still lists `name=apparmor` in its SecurityOptions."""
+    os.chmod(tmp_path, 0o700)
+    info = _fake_inspect()
+    info["AppArmorProfile"] = profile
+    info["HostConfig"]["SecurityOpt"] = ["no-new-privileges:true"] + (
+        ["apparmor=" + profile] if profile else [])
+    monkeypatch.setattr(hf, "_docker_inspect", lambda c: (info, None))
+    monkeypatch.setattr(hf, "_resolve_container", lambda c: "cid")
+    monkeypatch.setattr(hf, "_inspect", lambda c: {})
+    monkeypatch.setattr(hf, "_engine", lambda: cli)
+    monkeypatch.setattr(hf.shutil, "which",
+                        lambda n: f"/usr/bin/{n}" if n != "podman" or podman_installed else None)
+    asked = []
+
+    def run(cmd, **kw):
+        asked.append(cmd)
+        if cmd[1:3] == ["version", "--format"]:
+            comp = "Podman Engine" if server == "podman" else "Engine"
+            return subprocess.CompletedProcess(cmd, 0, json.dumps([{"Name": comp}]), "")
+        if cmd[:2] == ["podman", "info"]:
+            return subprocess.CompletedProcess(cmd, 0, podman_info + "\n", "")
+        if cmd[1] == "info":     # docker info, and Podman's compatible answer to it
+            return subprocess.CompletedProcess(
+                cmd, 0, '["name=apparmor","name=seccomp,profile=builtin"]', "")
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+
+    monkeypatch.setattr(hf, "_run", run)
+    rc = hf.main(["doctor", "--container", "tor", "--keys", str(tmp_path), "--json"])
+    doc = json.loads(capsys.readouterr().out)
+    check = next(c for c in doc["checks"] if c["check"] == "AppArmor profile is applied")
+    return check, rc, asked
+
+
+def test_doctor_apparmor_podman_without_apparmor_passes(hf, monkeypatch, capsys, tmp_path):
+    """A Docker CLI on Podman's socket says apparmor; podman info says it is off,
+    and the generated Podman file names no profile. That stack must pass."""
+    check, _rc, asked = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="docker",
+                                        server="podman", podman_info="false", profile="")
+    assert check["ok"] is True and "podman info" in check["detail"]
+    assert ["podman", "info", "--format", "{{.Host.Security.AppArmorEnabled}}"] in asked
+
+
+def test_doctor_apparmor_podman_with_apparmor_still_requires_a_profile(
+        hf, monkeypatch, capsys, tmp_path):
+    check, rc, _ = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="docker",
+                                   server="podman", podman_info="true", profile="")
+    assert check["ok"] is False and check["severity"] == "fail" and rc == hf.EXIT_FAIL
+    check, _, _ = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="docker",
+                                  server="podman", podman_info="true",
+                                  profile="containers-default-4.9.3")
+    assert check["ok"] is True
+
+
+def test_doctor_apparmor_podman_cli_is_asked_directly(hf, monkeypatch, capsys, tmp_path):
+    check, _, asked = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="podman",
+                                      server="podman", podman_info="false", profile="")
+    assert check["ok"] is True
+    assert not any(c[1:3] == ["version", "--format"] for c in asked)
+
+
+def test_doctor_apparmor_docker_engine_still_requires_a_profile(
+        hf, monkeypatch, capsys, tmp_path):
+    check, rc, _ = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="docker",
+                                   server="docker", podman_info="false", profile="")
+    assert check["ok"] is False and check["severity"] == "fail" and rc == hf.EXIT_FAIL
+    check, _, _ = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="docker",
+                                  server="docker", podman_info="false",
+                                  profile="docker-default")
+    assert check["ok"] is True
+
+
+def test_doctor_apparmor_podman_engine_without_podman_command_is_a_warning(
+        hf, monkeypatch, capsys, tmp_path):
+    """The engine is Podman (a remote socket) and its own report cannot be read:
+    say so; do not fail a stack on Docker's wrong answer, and do not pass silently."""
+    check, _rc, _ = _apparmor_check(hf, monkeypatch, capsys, tmp_path, cli="docker",
+                                   server="podman", podman_info="false", profile="",
+                                   podman_installed=False)
+    assert check["ok"] is True and check["severity"] == "warn"
+    assert "cannot tell" in check["detail"]
+
+
 def _restart_checks(hf, monkeypatch, capsys, tmp_path, policy, engine,
                     linger="Linger=yes", unit="enabled"):
     os.chmod(tmp_path, 0o700)
