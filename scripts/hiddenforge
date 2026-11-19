@@ -3818,11 +3818,22 @@ def _pqsign_to_openssl(pub_bytes: bytes, sig_bytes: bytes
     raise ValueError("the ML-DSA public key is not in pqsign's format")
 
 
+OPENSSL_MISSING = "openssl not found"
+MLDSA_NO_SIGNATURE = "this signature set carries no ML-DSA signature"
+MLDSA_NO_VERIFIER = "neither OpenSSL 3.5+"
+
+
 def _openssl_mldsa(level: str) -> tuple[bool, str]:
-    """(usable, version): OpenSSL 3.5 and later implement ML-DSA natively."""
+    """(usable, version): OpenSSL 3.5 and later implement ML-DSA natively.
+
+    The version is "OpenSSL 3.0.13": `openssl version` prints the same number
+    twice ("OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)"),
+    and it ended up twice in the message.
+    """
     if shutil.which("openssl") is None:
-        return False, "openssl not found"
-    version = _run(["openssl", "version"]).stdout.strip()
+        return False, OPENSSL_MISSING
+    full = _run(["openssl", "version"]).stdout.strip()
+    version = m.group(0) if (m := re.match(r"\S+ \S+", full)) else full
     listed = _run(["openssl", "list", "-signature-algorithms"]).stdout
     return (level in listed), version
 
@@ -3860,7 +3871,7 @@ def _verify_mldsa_signature(sigdir: Path, digest_bytes: bytes,
         return False, (f"the ML-DSA {missing} is missing while the other half is "
                        "present; this signature set has been altered")
     if not sig.is_file():
-        return None, "this signature set carries no ML-DSA signature"
+        return None, MLDSA_NO_SIGNATURE
     if trusted_pub is None:
         try:
             pub_bytes = _read_nofollow(pub, 16384)
@@ -3882,9 +3893,10 @@ def _verify_mldsa_signature(sigdir: Path, digest_bytes: bytes,
 
     usable, openssl_version = _openssl_mldsa(level)
     if not usable and shutil.which("pqsign") is None:
-        return None, (f"neither OpenSSL 3.5+ ({openssl_version} cannot do {level}) "
-                      "nor pqsign is installed, so the ML-DSA signature was NOT "
-                      "checked")
+        have = ("openssl is not installed" if openssl_version == OPENSSL_MISSING
+                else f"{openssl_version} cannot do {level}")
+        return None, (f"{MLDSA_NO_VERIFIER} ({have}) nor pqsign is installed, so the "
+                      "ML-DSA signature was NOT checked")
     with tempfile.TemporaryDirectory(prefix="hf-verify-") as tmp:
         files = {name: Path(tmp) / name for name in
                  ("mldsa.pub", "mldsa.sig", "spki.der", "sig.raw", "digest")}
@@ -3986,10 +3998,13 @@ def cmd_verify_image(args) -> int:
             # available to make the SSH-FIDO2 one; accepting that is explicit.
             unchecked.append(f"SSH-FIDO2 signature: {ssh_detail}")
             if not args.allow_pq_only:
+                # Offered only when there is an ML-DSA signature that was checked
+                # to accept: with neither, the flag would have nothing to accept.
+                accept = (". Pass --allow-pq-only to accept the ML-DSA signature alone"
+                          if pq_ok is True else "")
                 failures.append(
                     f"SSH-FIDO2 signature was not verified ({ssh_detail}); half a "
-                    "hybrid signature is not a verified image. Pass "
-                    "--allow-pq-only to accept the ML-DSA signature alone")
+                    f"hybrid signature is not a verified image{accept}")
         if pq_ok is False:
             failures.append(f"ML-DSA signature: {pq_detail}")
         elif pq_ok is None:
@@ -4001,13 +4016,31 @@ def cmd_verify_image(args) -> int:
             # host with no ML-DSA verifier, reduced the scheme to one classical signature.
             # Accepting that is now an explicit, visible decision.
             if not args.allow_classical_only:
+                # What would help depends on why it was not checked and on what the
+                # other half did: a verifier can be installed when that is what is
+                # missing, and --allow-classical-only has something to accept only
+                # when the SSH-FIDO2 signature itself was verified.
+                ways = []
+                if pq_detail.startswith(MLDSA_NO_VERIFIER):
+                    ways.append("install OpenSSL 3.5 or later (or pqsign) and run it again")
+                if ssh_ok is True:
+                    ways.append("pass --allow-classical-only to accept the SSH-FIDO2 "
+                                "signature alone")
                 failures.append(
-                    f"ML-DSA signature was not verified ({pq_detail}); half a "
-                    "hybrid signature is not a verified image. Pass "
-                    "--allow-classical-only to accept the SSH-FIDO2 signature alone")
+                    f"ML-DSA signature was not verified ({pq_detail}); half a hybrid "
+                    "signature is not a verified image"
+                    + (f". To go on: {' or '.join(ways)}" if ways else ""))
         if ssh_ok is not True and pq_ok is not True:
-            # Both opt-outs together must not add up to accepting nothing.
-            failures.append("neither signature was verified")
+            # Both opt-outs together must not add up to accepting nothing. Say which
+            # half the operator did accept, so the line is not read as a surprise.
+            if args.allow_pq_only and not args.allow_classical_only:
+                failures.append("nothing was verified: --allow-pq-only accepts the "
+                                "ML-DSA signature alone, and it was not verified")
+            elif args.allow_classical_only and not args.allow_pq_only:
+                failures.append("nothing was verified: --allow-classical-only accepts "
+                                "the SSH-FIDO2 signature alone, and it was not verified")
+            else:
+                failures.append("neither signature was verified")
         ok = not failures
         # `ok`: nothing refused the image. `complete`: nothing was left unrun.
         # They differ only when the operator opted out of a check explicitly

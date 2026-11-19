@@ -2308,6 +2308,88 @@ def test_a_missing_verifier_is_reported_as_not_checked(hf, tmp_path, monkeypatch
     assert "OpenSSL 3.0.13 cannot do ML-DSA-65" in detail
 
 
+def test_an_old_openssl_is_named_once_not_twice(hf, tmp_path, monkeypatch):
+    """`openssl version` repeats its number in a "(Library: ...)" tail."""
+    sigdir = _signature_set(tmp_path)
+    monkeypatch.setattr(hf.shutil, "which",
+                        lambda n: None if n == "pqsign" else "/usr/bin/" + n)
+    monkeypatch.setattr(hf, "_run", lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 0, "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)\n"
+        if cmd[1] == "version" else "", ""))
+    verdict, detail = hf._verify_mldsa_signature(sigdir, DIGEST)
+    assert verdict is None
+    assert detail.count("3.0.13") == 1 and "OpenSSL 3.0.13 cannot do ML-DSA-65" in detail
+    assert "Library" not in detail
+
+
+def test_no_openssl_at_all_is_said_plainly(hf, tmp_path, monkeypatch):
+    sigdir = _signature_set(tmp_path)
+    monkeypatch.setattr(hf.shutil, "which", lambda n: None)
+    verdict, detail = hf._verify_mldsa_signature(sigdir, DIGEST)
+    assert verdict is None
+    assert "openssl is not installed" in detail and "cannot do" not in detail
+
+
+def _verify_with(hf, tmp_path, capsys, monkeypatch, ssh, pq, *flags):
+    sigdir = _sigdir(tmp_path)
+    monkeypatch.setattr(hf, "_verify_ssh_signature", lambda *a, **kw: ssh)
+    monkeypatch.setattr(hf, "_verify_mldsa_signature", lambda *a, **kw: pq)
+    rc = hf.main(["verify-image", "example.com/x:1", "--sigdir", str(sigdir),
+                  "--skip-registry", "--json", *flags])
+    return rc, json.loads(capsys.readouterr().out)["failures"]
+
+
+NO_VERIFIER = (None, "neither OpenSSL 3.5+ (OpenSSL 3.0.13 cannot do ML-DSA-65) nor pqsign "
+                     "is installed, so the ML-DSA signature was NOT checked")
+NO_SIGNATURE = (None, "this signature set carries no ML-DSA signature")
+NO_SSH = (None, "this signature set carries no SSH-FIDO2 signature")
+
+
+def test_old_openssl_with_no_ssh_signature_does_not_suggest_a_flag_with_nothing_to_accept(
+        hf, tmp_path, capsys, monkeypatch):
+    """Nothing in the set was verified: --allow-classical-only would accept an SSH
+    signature that is not there, --allow-pq-only an ML-DSA one that was not checked."""
+    rc, failures = _verify_with(hf, tmp_path, capsys, monkeypatch, NO_SSH, NO_VERIFIER)
+    text = "\n".join(failures)
+    assert rc == hf.EXIT_FAIL
+    assert "--allow-classical-only" not in text and "--allow-pq-only" not in text
+    assert "install OpenSSL 3.5 or later (or pqsign)" in text
+    assert "neither signature was verified" in failures
+
+
+def test_old_openssl_with_a_verified_ssh_signature_offers_both_ways_out(
+        hf, tmp_path, capsys, monkeypatch):
+    rc, failures = _verify_with(hf, tmp_path, capsys, monkeypatch, (True, "Good"),
+                                NO_VERIFIER)
+    text = "\n".join(failures)
+    assert rc == hf.EXIT_FAIL
+    assert "install OpenSSL 3.5 or later" in text and "--allow-classical-only" in text
+
+
+def test_no_ml_dsa_signature_in_the_set_is_not_cured_by_installing_openssl(
+        hf, tmp_path, capsys, monkeypatch):
+    _rc, failures = _verify_with(hf, tmp_path, capsys, monkeypatch, (True, "Good"),
+                                NO_SIGNATURE)
+    text = "\n".join(failures)
+    assert "--allow-classical-only" in text and "install OpenSSL" not in text
+
+
+def test_the_pq_only_opt_out_is_not_reported_as_a_surprise(hf, tmp_path, capsys, monkeypatch):
+    """--allow-pq-only knowingly gave up the SSH half: the failure is that the half
+    accepted instead was not verified, not that "neither" was."""
+    rc, failures = _verify_with(hf, tmp_path, capsys, monkeypatch, NO_SSH, NO_VERIFIER,
+                                "--allow-pq-only")
+    assert rc == hf.EXIT_FAIL
+    assert "neither signature was verified" not in failures
+    assert any("--allow-pq-only accepts the ML-DSA signature alone" in f for f in failures)
+
+
+def test_a_verified_ml_dsa_signature_still_offers_pq_only_for_a_missing_ssh_one(
+        hf, tmp_path, capsys, monkeypatch):
+    rc, failures = _verify_with(hf, tmp_path, capsys, monkeypatch, NO_SSH, (True, "ok"))
+    assert rc == hf.EXIT_FAIL and any("--allow-pq-only" in f for f in failures)
+
+
 def test_an_unchecked_half_never_prints_a_bare_verified(hf, tmp_path, monkeypatch,
                                                         capsys):
     """The one line an operator reads before trusting an image. "VERIFIED" must
