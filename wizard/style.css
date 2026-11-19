@@ -77,6 +77,9 @@ input[aria-invalid=true] { border-color: var(--red-bold); }
 .opt { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--b2); border-radius: 6px;
   margin: 10px 0; cursor: pointer; transition: all 0.3s ease; background: #000; }
 .opt:hover { border-color: var(--red); transform: translateY(-2px); box-shadow: 0 10px 40px rgba(162, 30, 44, 0.12); }
+/* An option is a label, and the label style is small capitals for field names: its description is a
+ * sentence to read. */
+.opt { text-transform: none; letter-spacing: normal; }
 .opt input { margin-top: 4px; accent-color: var(--red); width: 18px; height: 18px; }
 .opt b { color: #fff; font-family: var(--mono); font-size: 14px; }
 .opt span { display: block; color: var(--text2); font-size: 13px; }
@@ -99,9 +102,14 @@ pre { margin: 0; padding: 14px 16px; max-height: 300px; overflow: auto; backgrou
   font: 12px/1.55 var(--mono); white-space: pre; }
 .warnbox { border-left: 2px solid var(--red-bold); padding: 10px 14px; background: rgba(162, 30, 44, 0.08); color: #fff;
   font-size: 13px; margin: 14px 0; }
+details.trust { margin: 16px 0 0; }
+details.trust summary { cursor: pointer; font-weight: 600; }
+details.trust summary:focus-visible { outline: 2px solid var(--red-bold); outline-offset: 2px; }
+details.trust div, details.trust pre { margin-top: 8px; }
 .card h3 { margin: 18px 0 6px; font: 600 14px var(--mono); color: #fff; }
 ol.next { margin: 0 0 16px; padding-left: 22px; color: var(--text2); font-size: 13px; }
 ol.next li { margin: 6px 0; }
+ol.next code { overflow-wrap: anywhere; }
 code { font: 12px var(--mono); color: var(--text); background: #000; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--b2); }
 pre.cmd { max-height: none; white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
 .hidden { display: none; }

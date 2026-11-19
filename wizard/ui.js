@@ -146,18 +146,36 @@
         } })])]);
   }
 
+  // What each engine needs on this computer, from what deploy.sh looks for.
+  function prereqBox(runtime) {
+    if (runtime === "podman") {
+      return el("div", { class: "warnbox" }, [el("h3", { text: "What Podman needs on this computer" }), list([
+        ["Podman itself, run as your own user (rootless), not as root."],
+        ["Docker Compose v2 (the docker compose plugin; on Ubuntu: ", { c: "sudo apt install --no-install-recommends docker-compose-v2" },
+          ") and Podman's socket switched on: ", { c: "systemctl --user enable --now podman.socket" }, ". deploy.sh uses them when it finds both."],
+        ["Or podman-compose instead. It works, but it skips two of the limits (the memory-swap cap, and the process cap before version 1.1), so Docker Compose is the better choice."],
+        ["To come back after a reboot: ", { c: "loginctl enable-linger $USER" }, " and ", { c: "systemctl --user enable podman-restart.service" }, "."],
+        ["deploy.sh checks for these and stops with a message if it finds neither Docker Compose nor podman-compose."]])]);
+    }
+    return el("div", { class: "warnbox" }, [el("h3", { text: "What Docker needs on this computer" }), list([
+      ["Docker Engine with its compose plugin (the docker compose command). deploy.sh stops with a message if docker is missing."]])]);
+  }
   function engineStep() {
-    function set(v) { return function () { state.runtime = v; }; }
+    var prereq = el("div");
+    function showPrereq() { prereq.textContent = ""; prereq.appendChild(prereqBox(state.runtime)); }
+    function set(v) { return function () { state.runtime = v; showPrereq(); }; }
+    showPrereq();
     return card("step 2", "Which engine runs it?", "Pick the one you already use. Docker is selected because it is the usual one; Podman gives stronger isolation, which matters most for high-risk deployments.",
       [opt("radio", "rt", state.runtime === "podman", "Podman (rootless)", "Containers run as your own user, not as root, so an escape from the container lands in your user account.", set("podman")),
-       opt("radio", "rt", state.runtime === "docker", "Docker", "The usual setup. The container starts as root for a moment and then gives that up, so it is allowed two more system privileges than under Podman.", set("docker"))]);
+       opt("radio", "rt", state.runtime === "docker", "Docker", "The usual setup. The container starts as root for a moment and then gives that up, so it is allowed two more system privileges than under Podman.", set("docker")),
+       prereq]);
   }
 
   function hardeningStep() {
     var ppWrap = el("div", { class: state.encryptKeys ? "" : "hidden" }, [field("passphrase file (on the host)", "passphraseFile", "text", "Where the passphrase is kept."),
       el("div", { class: "warnbox", text: "The deploy script you get at the end creates a random passphrase in this file if it does not exist. Back it up separately from the key folder: without it the address is lost for good. Kept on the same disk, it only protects backups." })]);
     return card("step 3", "Extra hardening (optional)", "Both are off by default, and the defaults are already hardened. Turn them on to go further.",
-      [opt("checkbox", "nr", state.noRoot, "No-root mode", "Nothing in the container ever runs as root, and it holds no special system privileges at all. The one cost: the key folder must be handed to the container's unprivileged user once, which takes sudo (or podman unshare).", function (e) { state.noRoot = e.target.checked; }),
+      [opt("checkbox", "nr", state.noRoot, "No-root mode", "Nothing in the container ever runs as root, and it holds no special system privileges at all. The one cost: the key folder must be handed to the container's unprivileged user once. The deploy script does that for you: under Docker it asks for your sudo password, under Podman it needs no password.", function (e) { state.noRoot = e.target.checked; }),
        opt("checkbox", "ek", state.encryptKeys, "Encrypt the key on disk", "The onion key is stored only in encrypted form, locked with a passphrase, and unlocked in memory each time the service starts. A copy of the disk or a backup is then useless without the passphrase.", function (e) { state.encryptKeys = e.target.checked; ppWrap.className = e.target.checked ? "" : "hidden"; }),
        ppWrap]);
   }
@@ -268,16 +286,21 @@
       podman ? el("pre", { class: "cmd", text: 'podman network rm "$(basename "$PWD")_tor-internal" "$(basename "$PWD")_tor-external"' }) : null,
       el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (see the backup step above) if you may want it again." }),
       el("div", { text: podman ?
-        "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :
+        "Under rootless Podman the keys belong to a helper user ID that Podman gives your account, not to you, so an ordinary delete is refused. podman unshare runs the command as that helper user, which is allowed to delete them:" :
         "The keys belong to the container's tor user (uid 100), so deleting them takes sudo:" }),
       el("pre", { class: "cmd", text: (podman ? "podman unshare rm -r " : "sudo rm -r ") + keys })]);
   }
+  // Shown at the top of every step. The page cannot carry its own hash, so it is compared with the copy
+  // at the release tag; that exists only once the release is published, and the text says so.
   function trustBox() {
-    var v = R.VERSION;
-    return el("div", { class: "warnbox" }, [
-      el("div", { text: "Before trusting this page, check it is the released one: a tampered copy could write a different deploy.sh. In a clone of the repository (git clone https://sambent.dev/sam/HiddenForge.git), next to the page you saved, run:" }),
-      el("pre", { class: "cmd", text: "diff <(sha256sum < hiddenforge-wizard.html) <(git -C HiddenForge show v" + v + ":wizard/hiddenforge-wizard.html | sha256sum) && echo same" }),
-      el("div", { text: "signatures/ holds the signed image digest, not a hash of this page; the release tag is what the page is compared with." })]);
+    var v = R.VERSION, tag = "v" + v;
+    var url = "https://sambent.dev/sam/HiddenForge/raw/tag/" + tag + "/wizard/hiddenforge-wizard.html";
+    return el("details", { class: "warnbox trust" }, [
+      el("summary", { text: "Check that this page is the released one (needs bash and curl; works once " + v + " is published)" }),
+      el("div", { text: "This page writes deploy.sh, a script you then run, and a tampered copy could write a different one. Save this page as hiddenforge-wizard.html, then in the same folder run:" }),
+      el("pre", { class: "cmd", text: "diff <(sha256sum < hiddenforge-wizard.html) <(curl -fsS " + url + " | sha256sum) && echo same" }),
+      el("div", { text: "It prints same when the page is identical to the copy at the release tag " + tag + ". Anything else (a difference, or an error) means do not use this page. Until " + v + " is published the tag does not exist, so there is nothing to compare with: treat a page you got before then as unchecked. signatures/ in the repository holds the signed image digest, not a hash of this page." }),
+      el("div", { text: "With git instead of curl, in a clone of the repository (git clone https://sambent.dev/sam/HiddenForge.git): git -C HiddenForge show " + tag + ":wizard/hiddenforge-wizard.html | sha256sum, compared with sha256sum hiddenforge-wizard.html." })]);
   }
 
   function generateStep() {
@@ -303,12 +326,14 @@
       });
       after = afterSteps();
     } catch (e) { err.textContent = "error: " + e.message; }
-    return card("step 5", "Your files", "The same files `hiddenforge setup` writes for the same answers, except the output_dir line of hiddenforge.json: an absolute path from the command, the folder name you typed here.",
-      [err].concat(warns, after, [files, after.length ? uninstallBox() : null, trustBox()]));
+    return card("step 5", "Your files", "The same four files the hiddenforge setup command writes for the same answers. The one difference is in hiddenforge.json, a file for other programs: it holds the output folder name you typed in step 4, where the command writes the full path.",
+      [err].concat(warns, after, [files, after.length ? uninstallBox() : null,
+        el("div", { class: "hint", text: "Before you run deploy.sh, check this page against the released copy: the box at the top of the page says how." })]));
   }
 
   function render(focusTarget) {
     app.textContent = "";
+    app.appendChild(trustBox());
     var bar = el("div", { class: "steps" });
     STEPS.forEach(function (s, i) {
       bar.appendChild(el("button", { class: "stepbtn" + (i === step ? " on" : ""), text: (i + 1) + " " + s,
