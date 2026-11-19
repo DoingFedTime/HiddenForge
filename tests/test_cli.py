@@ -1704,9 +1704,11 @@ def test_help_is_still_the_full_help(hf, capsys):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _keys_setup(hf, monkeypatch, tmp_path, *, owner=1000, installed=("docker", "podman"),
-                containers=None, docker_rootless=False, subuids=((100000, 65536),)):
+                containers=None, docker_rootless=False, subuids=((100000, 65536),),
+                images=None):
     """A key directory owned by uid `owner`; `containers` is {engine: {id: mount source}},
-    what each engine's `ps -a` lists and what each mounts ("KEYS" is the key directory)."""
+    what each engine's `ps -a` lists and what each mounts ("KEYS" is the key directory).
+    `images` is {id: (running, created, image id, image reference)} for the containers."""
     (tmp_path / "keys" / "myapp").mkdir(parents=True, exist_ok=True)
     keys = (tmp_path / "keys").resolve()
     real = os.lstat
@@ -1727,6 +1729,14 @@ def _keys_setup(hf, monkeypatch, tmp_path, *, owner=1000, installed=("docker", "
         if rest[:3] == ["ps", "-a", "-q"]:
             return subprocess.CompletedProcess(cmd, 0, "".join(
                 f"{cid}\n" for cid in held.get(eng, {})), "")
+        if rest[:3] == ["inspect", "--format", "{{.Id}}|{{.State.Running}}|{{.Created}}|"
+                                               "{{.Image}}|{{.Config.Image}}"]:
+            out = ""
+            for cid in rest[3:]:
+                running, created, image_id, ref = (images or {}).get(
+                    cid, ("false", "2026-01-01T00:00:00Z", "sha256:" + "0" * 64, "x:1"))
+                out += f"{cid}|{running}|{created}|{image_id}|{ref}\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
         if rest[0] == "inspect" and "--format" in rest:
             def mounts(cid):
                 return json.dumps([{"Type": "bind", "Source": held[eng][cid],
@@ -1871,6 +1881,46 @@ def test_unseal_keys_runs_in_podman_for_a_podman_stacks_keys(hf, monkeypatch, tm
     assert hf.main(["unseal-keys", "--keys", str(keys), "--name", "myapp",
                     "--passphrase-file", str(pp), "--json"]) == 0
     assert seen["cmd"][0] == "podman"
+
+
+@pytest.mark.parametrize("command", ["unseal-keys", "client-auth"])
+def test_the_image_run_on_the_keys_is_the_one_the_stack_uses(
+        hf, monkeypatch, tmp_path, capsys, command):
+    """Both ran the published :latest, which may not be the stack's version: a stack on
+    an older or newer tag was handled by an image that does not match it."""
+    keys, _ = _keys_setup(
+        hf, monkeypatch, tmp_path,
+        containers={"docker": {"a" * 64: "KEYS", "b" * 64: "KEYS", "c" * 64: "/other"}},
+        images={"a" * 64: ("false", "2026-11-01T00:00:00Z", "sha256:" + "1" * 64, "hf:old"),
+                "b" * 64: ("true", "2026-10-01T00:00:00Z", "sha256:" + "2" * 64, "hf:3.0.2")})
+    pp = tmp_path / "pp"
+    pp.write_text("s3cret\n")
+    seen = []
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, '{"ok": true, "exit_code": 0}\n', ""))
+    argv = [command, *(["list"] if command == "client-auth" else
+                       ["--passphrase-file", str(pp)]), "--keys", str(keys), "--name", "myapp",
+            "--json"]
+    assert hf.main(argv) == 0
+    # the running container's image, by id; not :latest
+    assert "sha256:" + "2" * 64 in seen[-1] and hf.DEFAULT_IMAGE not in seen[-1]
+    assert "hf:3.0.2" in capsys.readouterr().err
+    # --image still wins, and so does HIDDENFORGE_IMAGE
+    assert hf.main([*argv, "--image", "mine:1"]) == 0 and "mine:1" in seen[-1]
+    monkeypatch.setenv("HIDDENFORGE_IMAGE", "fromenv:1")
+    assert hf.main(argv) == 0 and "fromenv:1" in seen[-1]
+
+
+def test_without_a_stack_the_published_image_is_run(hf, monkeypatch, tmp_path):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, containers={"docker": {}})
+    pp = tmp_path / "pp"
+    pp.write_text("s3cret\n")
+    seen = []
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, '{"ok": true, "exit_code": 0}\n', ""))
+    assert hf.main(["unseal-keys", "--keys", str(keys), "--name", "myapp",
+                    "--passphrase-file", str(pp), "--json"]) == 0
+    assert hf.DEFAULT_IMAGE in seen[-1]
 
 
 def test_client_auth_follows_rootless_dockers_container_not_the_file_owner(

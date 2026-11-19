@@ -2748,6 +2748,33 @@ def _engine_for_keys(keys: Path, name: str) -> str | None:
     return eng
 
 
+def _image_for_keys(args, keys: Path, eng: str) -> str:
+    """The image to run against an existing key directory.
+
+    --image, then HIDDENFORGE_IMAGE, as before. Otherwise the image of the container that
+    mounts this directory (stopped ones count, a running one first, else the newest),
+    by id, so it is exactly what the stack runs. The published :latest was run before,
+    and it is not the stack's version after a pin, a rollback or a newer release.
+    """
+    explicit = args.image or os.environ.get("HIDDENFORGE_IMAGE")
+    if explicit:
+        return explicit
+    ids = sorted(_engines_mounting(keys, [eng]).get(eng, ()))
+    if ids:
+        proc = _run([eng, "inspect", "--format",
+                     "{{.Id}}|{{.State.Running}}|{{.Created}}|{{.Image}}|{{.Config.Image}}",
+                     *ids], timeout=30)
+        rows = [line.split("|", 4) for line in proc.stdout.splitlines()
+                if proc.returncode == 0]
+        rows = [r for r in rows if len(r) == 5 and r[3]]
+        if rows:
+            rows.sort(key=lambda r: (r[1] == "true", r[2]), reverse=True)
+            _eprint(f"note: running the image this stack uses ({rows[0][4] or rows[0][3]}); "
+                    "pass --image to use another")
+            return rows[0][3]
+    return DEFAULT_IMAGE
+
+
 def cmd_client_auth(args) -> int:
     """Client authorization (restricted discovery), opt-in.
 
@@ -2759,7 +2786,8 @@ def cmd_client_auth(args) -> int:
     """
     try:
         validate_name(args.name)
-        validate_image_ref(args.image)
+        if args.image:
+            validate_image_ref(args.image)
         if args.op in ("add", "remove") and not args.client:
             raise ValueError("--client <name> is required")
         if args.client and not CLIENT_RE.fullmatch(args.client):
@@ -2781,13 +2809,14 @@ def cmd_client_auth(args) -> int:
     if eng is None:
         return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                              "client-auth runs inside the image")
+    image = _image_for_keys(args, keys, eng)
     inner = ["client-auth", args.op, "--name", args.name, "--json"]
     if args.client:
         inner += ["--client", args.client]
     cmd = [eng, "run", "--rm", "--network", "none", "--read-only",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
            "--user", "100:101", "-v", f"{keys}:/var/lib/tor/hidden_service",
-           args.image, *inner]
+           image, *inner]
     # Bounded, but generously: `run` may first have to pull the image.
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=900)
@@ -2805,11 +2834,11 @@ def cmd_client_auth(args) -> int:
         if proc.returncode in (125, 126, 127):
             # The engine itself failed (no such image, cannot start it): its words
             # are the answer.
-            return _fail(args, EXIT_FAIL, error=f"{eng} could not run {args.image}: {tail}")
+            return _fail(args, EXIT_FAIL, error=f"{eng} could not run {image}: {tail}")
         # The image ran and printed no answer. Key encryption at rest, and with it
         # this command, arrived in 3.0.0; an older image has no such command.
         return _fail(args, EXIT_FAIL, error=(
-            f"{args.image} does not answer unseal-keys; it is too old. Key encryption at "
+            f"{image} does not answer unseal-keys; it is too old. Key encryption at "
             "rest, and this command, need HiddenForge 3.0.0 or later: pull a newer image, "
             "or pass --image with one"
             + (f" (it said: {tail})" if tail else "")))
@@ -2855,7 +2884,8 @@ def cmd_unseal_keys(args) -> int:
     """
     try:
         validate_name(args.name)
-        validate_image_ref(args.image)
+        if args.image:
+            validate_image_ref(args.image)
         if not args.passphrase_file:
             raise ValueError("--passphrase-file is required "
                              "(the passphrase the key was sealed with)")
@@ -2878,10 +2908,11 @@ def cmd_unseal_keys(args) -> int:
     if eng is None:
         return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                              "unseal-keys runs inside the image")
+    image = _image_for_keys(args, keys, eng)
     cmd = [eng, "run", "--rm", "-i", "--network", "none", "--read-only",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
            "--user", "100:101", "-v", f"{keys}:/var/lib/tor/hidden_service",
-           args.image, "unseal-keys", "--name", args.name,
+           image, "unseal-keys", "--name", args.name,
            "--passphrase-file", "-", "--json"]
     # Bounded, but generously: `run` may first have to pull the image.
     try:
@@ -2901,11 +2932,11 @@ def cmd_unseal_keys(args) -> int:
         if proc.returncode in (125, 126, 127):
             # The engine itself failed (no such image, cannot start it): its words
             # are the answer.
-            return _fail(args, EXIT_FAIL, error=f"{eng} could not run {args.image}: {tail}")
+            return _fail(args, EXIT_FAIL, error=f"{eng} could not run {image}: {tail}")
         # The image ran and printed no answer. Key encryption at rest, and with it
         # this command, arrived in 3.0.0; an older image has no such command.
         return _fail(args, EXIT_FAIL, error=(
-            f"{args.image} does not answer unseal-keys; it is too old. Key encryption at "
+            f"{image} does not answer unseal-keys; it is too old. Key encryption at "
             "rest, and this command, need HiddenForge 3.0.0 or later: pull a newer image, "
             "or pass --image with one"
             + (f" (it said: {tail})" if tail else "")))
@@ -4473,8 +4504,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="client name, for add and remove")
     sp.add_argument("--keys", default=str(_default_keys()),
                     help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
-    sp.add_argument("--image", default=DEFAULT_IMAGE,
-                    help="the hiddenforge image to run (default: the published :latest)")
+    sp.add_argument("--image", default=None,
+                    help="the hiddenforge image to run (default: the image the stack "
+                         "uses, else the published :latest)")
     _add_json(sp)
     sp.set_defaults(func=cmd_client_auth)
 
@@ -4486,8 +4518,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
     sp.add_argument("--passphrase-file", default=None,
                     help="file holding the passphrase the key was sealed with")
-    sp.add_argument("--image", default=DEFAULT_IMAGE,
-                    help="the hiddenforge image to run (default: the published :latest)")
+    sp.add_argument("--image", default=None,
+                    help="the hiddenforge image to run (default: the image the stack "
+                         "uses, else the published :latest)")
     _add_json(sp)
     sp.set_defaults(func=cmd_unseal_keys)
 
