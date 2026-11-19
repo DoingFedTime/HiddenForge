@@ -497,6 +497,9 @@ docker compose -f compose.yml -f compose.service.yml down    # a generated fragm
 # differently). deploy.sh uses Docker Compose on the Podman socket when it can:
 DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down
 podman-compose -f compose.yml -f compose.service.yml down    # if you used podman-compose
+# podman-compose leaves the two networks it made (Docker Compose removes its own);
+# their names start with the folder's name, or the -p project name:
+podman network rm "$(basename "$PWD")_tor-internal" "$(basename "$PWD")_tor-external"
 ```
 
 **Deleting the key directory deletes your .onion address for ever. Nothing can

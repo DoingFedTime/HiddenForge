@@ -254,7 +254,8 @@
       el("pre", { class: "cmd", text: podman ?
         "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down" :
         "docker compose -f compose.yml -f compose.service.yml down" }),
-      podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it." }) : null,
+      podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it. podman-compose also leaves the two networks it made, so remove them too (their names start with the folder's name, or the -p project name):" }) : null,
+      podman ? el("pre", { class: "cmd", text: 'podman network rm "$(basename "$PWD")_tor-internal" "$(basename "$PWD")_tor-external"' }) : null,
       el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (see the backup step above) if you may want it again." }),
       el("div", { text: podman ?
         "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :

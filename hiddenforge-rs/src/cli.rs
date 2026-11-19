@@ -1542,7 +1542,7 @@ fn render_readme(services: &Services, o: &SetupOpts) -> String {
     };
     let keys_q = shlex_quote(o.keys);
     let down = if o.runtime == "podman" {
-        "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down)"
+        "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down\ninstead, and then remove the two networks it leaves behind (their names start with\nthis folder's name, or the -p project name):\n  podman network rm \"$(basename \"$PWD\")_tor-internal\" \"$(basename \"$PWD\")_tor-external\")"
     } else {
         "docker compose -f compose.yml -f compose.service.yml down"
     };

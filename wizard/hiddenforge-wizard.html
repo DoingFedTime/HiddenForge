@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7dQYcscO5XrmKZAn9CZD/GFkLmiK79sNRrGk9Xsky3s='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9sSA4j3O4b2KRBZazsbzRDrqNpZPep8MwMRodKb1mYc='; style-src 'sha256-sAXiunq1y7+l4IiqZbL87jV+AGe+Y7gvCbQSfbjyht8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -499,7 +499,10 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
     var composeCmd = o.runtime === "podman" ? "podman-compose" : "docker compose";
     var down = o.runtime === "podman" ?
       "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down\n" +
-      "(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down)" :
+      "(That is what deploy.sh uses. If you brought it up with podman-compose, use\n  podman-compose -f compose.yml -f compose.service.yml down\n" +
+      "instead, and then remove the two networks it leaves behind (their names start with\n" +
+      "this folder's name, or the -p project name):\n" +
+      '  podman network rm "$(basename "$PWD")_tor-internal" "$(basename "$PWD")_tor-external")' :
       "docker compose -f compose.yml -f compose.service.yml down";
     var podman = o.runtime === "podman";
     var execCmd = composeExec(o.runtime);
@@ -888,7 +891,8 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
       el("pre", { class: "cmd", text: podman ?
         "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml down" :
         "docker compose -f compose.yml -f compose.service.yml down" }),
-      podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it." }) : null,
+      podman ? el("div", { text: "That is what deploy.sh uses. If you brought it up with podman-compose, use podman-compose -f compose.yml -f compose.service.yml down instead: the two tools name containers differently, so the one that started it must stop it. podman-compose also leaves the two networks it made, so remove them too (their names start with the folder's name, or the -p project name):" }) : null,
+      podman ? el("pre", { class: "cmd", text: 'podman network rm "$(basename "$PWD")_tor-internal" "$(basename "$PWD")_tor-external"' }) : null,
       el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (see the backup step above) if you may want it again." }),
       el("div", { text: podman ?
         "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :

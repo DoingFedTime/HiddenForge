@@ -2109,10 +2109,14 @@ def test_readme_txt_says_how_to_uninstall(hf, tmp_path, capsys, runtime, deleter
     tail = text.split("Uninstall\n---------\n", 1)[1]
     if runtime == "docker":
         assert "  docker compose -f compose.yml -f compose.service.yml down\n" in tail
+        assert "network rm" not in tail   # Docker Compose removes its networks itself
     else:
         # the tool that started the stack must stop it: both are given
         assert "podman.sock docker compose -f compose.yml -f compose.service.yml down\n" in tail
-        assert "  podman-compose -f compose.yml -f compose.service.yml down)" in tail
+        assert "  podman-compose -f compose.yml -f compose.service.yml down\n" in tail
+        # podman-compose leaves the two networks it made: the command that removes them
+        assert ('  podman network rm "$(basename "$PWD")_tor-internal" '
+                '"$(basename "$PWD")_tor-external")') in tail
     assert "WARNING: deleting the key directory deletes your .onion address(es) for ever." in tail
     assert "Back up ./my keys first" in tail
     assert tail.endswith(deleter)
