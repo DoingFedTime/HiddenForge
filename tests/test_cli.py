@@ -776,33 +776,44 @@ def test_doctor_apparmor_podman_engine_without_podman_command_is_a_warning(
 # several compose stacks run a `tor` service: pick the current directory's
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _fake_engine(hf, monkeypatch, stacks, engine="docker"):
-    """stacks: {project: workdir}. Each runs a container named <project>-tor-1."""
-    ids = {p: (p[0] * 64) for p in stacks}
+def _fake_engine(hf, monkeypatch, stacks=None, engine="docker", podman=None, installed=None):
+    """docker={project: workdir} (or `stacks`), podman={...}: each project runs a
+    container <project>-tor-1 under that engine. A project listed under both is
+    ONE container reached through two CLIs (Docker CLI on Podman's socket)."""
+    held = {"docker": stacks or {}, "podman": podman or {}}
+    if engine == "podman":
+        held = {"docker": {}, "podman": stacks or {}}
+    ids = {p: (p[0] * 64) for e in held.values() for p in e}
+    present = installed if installed is not None else (
+        ("docker", "podman") if podman is not None else (engine,))
+    monkeypatch.setattr(hf.shutil, "which",
+                        lambda n: f"/usr/bin/{n}" if n in present else None)
+    monkeypatch.setitem(hf._run_state, "engine", None)
+    monkeypatch.delenv("HIDDENFORGE_ENGINE", raising=False)
 
     def run(cmd, **kw):
-        assert cmd[0] == engine
+        mine = held[cmd[0]]
         if cmd[1] == "inspect" and "--format" not in cmd:
             return subprocess.CompletedProcess(cmd, 1, "", "Error: No such object")
         if cmd[1] == "ps":
             if "label=com.docker.compose.service=tor" not in cmd:
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             return subprocess.CompletedProcess(
-                cmd, 0, "".join(i[:12] + "\n" for i in ids.values()), "")
+                cmd, 0, "".join(ids[p][:12] + "\n" for p in mine), "")
         if cmd[1] == "inspect":
             out = ""
             for want in cmd[4:]:
-                for proj, cid in ids.items():
-                    if cid.startswith(want):
+                for proj, workdir in mine.items():
+                    if ids[proj].startswith(want):
                         labels = {"com.docker.compose.service": "tor",
                                   "com.docker.compose.project": proj,
-                                  "com.docker.compose.project.working_dir": stacks[proj]}
-                        out += f"{cid}|/{proj}-tor-1|{json.dumps(labels)}\n"
+                                  "com.docker.compose.project.working_dir": workdir}
+                        out += f"{ids[proj]}|/{proj}-tor-1|{json.dumps(labels)}\n"
             return subprocess.CompletedProcess(cmd, 0, out, "")
         return subprocess.CompletedProcess(cmd, 1, "", "")
 
     monkeypatch.setattr(hf, "_run", run)
-    monkeypatch.setattr(hf, "_engine", lambda: engine)
+    monkeypatch.setattr(hf, "_engine", lambda: hf._run_state["engine"] or engine)
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
     return ids
 
@@ -848,6 +859,57 @@ def test_resolve_container_working_dir_label_matches_a_renamed_project(
     (tmp_path / "two").mkdir()
     monkeypatch.chdir(tmp_path / "two")
     assert hf._resolve_container("tor") == ids["hfix-two"]
+
+
+def test_a_podman_stack_is_found_when_docker_holds_nothing(hf, monkeypatch, tmp_path, capsys):
+    """Without DOCKER_HOST the CLI asked rootful Docker only. Podman is asked too."""
+    ids = _fake_engine(hf, monkeypatch, {}, podman={"pod": "/srv/pod"})
+    monkeypatch.chdir(tmp_path)
+    assert hf._resolve_container("tor") == ids["pod"]
+    assert hf._engine() == "podman"
+    assert "runs under podman, not docker" in capsys.readouterr().err
+
+
+def test_the_cwd_stack_wins_across_engines(hf, monkeypatch, tmp_path):
+    """Docker runs somebody else's tor; the stack of this directory is in Podman."""
+    ids = _fake_engine(hf, monkeypatch, {"other": "/srv/o"}, podman={"mine": "/srv/m"})
+    (tmp_path / "mine").mkdir()
+    monkeypatch.chdir(tmp_path / "mine")
+    assert hf._resolve_container("tor") == ids["mine"]
+    assert hf._engine() == "podman"
+
+
+def test_one_container_seen_through_both_clis_counts_once(hf, monkeypatch, tmp_path, capsys):
+    """Docker CLI on Podman's socket lists the same container Podman does."""
+    ids = _fake_engine(hf, monkeypatch, {"pod": "/srv/pod"}, podman={"pod": "/srv/pod"})
+    monkeypatch.chdir(tmp_path)
+    assert hf._resolve_container("tor") == ids["pod"]
+    assert hf._engine() == "docker"
+    assert capsys.readouterr().err == ""
+
+
+def test_ambiguity_across_engines_names_the_engines(hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {"alpha": "/srv/a"}, podman={"bravo": "/srv/b"})
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(hf.AmbiguousContainer) as exc:
+        hf._resolve_container("tor")
+    assert "alpha-tor-1 (project alpha, docker)" in str(exc.value)
+    assert "bravo-tor-1 (project bravo, podman)" in str(exc.value)
+
+
+def test_a_pinned_engine_is_the_only_one_asked(hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {}, podman={"pod": "/srv/pod"})
+    monkeypatch.setenv("HIDDENFORGE_ENGINE", "docker")
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.chdir(tmp_path)
+    assert hf._resolve_container("tor") is None
+
+
+def test_not_found_says_which_engines_were_asked(hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {}, podman={})
+    monkeypatch.chdir(tmp_path)
+    info, err = hf._docker_inspect("tor")
+    assert info is None and "asked docker, podman" in err
 
 
 @pytest.mark.parametrize("command", ["status", "doctor", "show"])

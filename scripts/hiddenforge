@@ -500,12 +500,20 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]}: {exc.strerror or exc}")
 
 
+# The engine a container was found under ("engine"), once _resolve_container has looked
+# (see there). One CLI run asks about one container, so one process-wide answer.
+_run_state: dict[str, str | None] = {"engine": None}
+
+
 def _engine() -> str | None:
     """Container engine to use: docker, else podman, else None.
 
     Override with HIDDENFORGE_ENGINE. Everything that shells out (inspect, exec,
-    run) goes through this so a Podman-only host is a first-class citizen.
+    run) goes through this so a Podman-only host is a first-class citizen. After
+    _resolve_container has found a container, it is the engine that holds it.
     """
+    if _run_state["engine"] is not None:
+        return _run_state["engine"]
     override = os.environ.get("HIDDENFORGE_ENGINE")
     if override in ("docker", "podman"):
         return override
@@ -863,7 +871,8 @@ def _compose_candidates(eng: str, service: str) -> list[dict]:
                 continue
             project = next((labels[k] for k in COMPOSE_PROJECT_LABELS if labels.get(k)), "")
             seen[cid] = {"id": cid, "name": name.lstrip("/"), "project": str(project),
-                         "workdir": str(labels.get(COMPOSE_WORKDIR_LABEL) or "")}
+                         "workdir": str(labels.get(COMPOSE_WORKDIR_LABEL) or ""),
+                         "engine": eng}
     return list(seen.values())
 
 
@@ -882,13 +891,35 @@ def _pick_candidate(service: str, candidates: list[dict]) -> dict:
     here = [c for c in candidates if c["project"] in projects or c["workdir"] in cwd]
     if len(here) == 1:
         return here[0]
-    listing = ", ".join(f"{c['name']} (project {c['project'] or '-'})" for c in candidates)
+    engines = {c["engine"] for c in candidates}
+    listing = ", ".join(
+        f"{c['name']} (project {c['project'] or '-'}"
+        + (f", {c['engine']}" if len(engines) > 1 else "") + ")" for c in candidates)
     why = ("more than one of them belongs to this directory's compose project"
            if here else "none of them belongs to this directory's compose project")
     raise AmbiguousContainer(
         f"compose service {service!r} runs in {len(candidates)} containers: {listing}; "
         f"{why}. Run this from the directory of the stack you mean, set "
         "COMPOSE_PROJECT_NAME, or pass --container <one of those names>")
+
+
+def _engines_to_search() -> list[str]:
+    """The engines a container may live under, the default one first.
+
+    A stack deployed with `setup --runtime podman` lives in Podman, and the CLI
+    defaults to Docker: with no DOCKER_HOST pointing at Podman's socket it asked
+    the rootful Docker daemon, found nothing or somebody else's tor, and said so
+    as if it were the answer. Both are asked; a hit in either is used, and the
+    same container reached through both (Docker CLI on Podman's socket) counts
+    once. HIDDENFORGE_ENGINE pins one engine.
+    """
+    eng = _engine()
+    if eng is None:
+        return []
+    if os.environ.get("HIDDENFORGE_ENGINE") in ("docker", "podman") or _run_state["engine"]:
+        return [eng]
+    others = [e for e in ("docker", "podman") if e != eng and shutil.which(e)]
+    return [eng, *others]
 
 
 def _resolve_container(container: str) -> str | None:
@@ -900,26 +931,46 @@ def _resolve_container(container: str) -> str | None:
     `hiddenforge status` works out of the box under either engine. When several
     stacks run the same service, the one of the current directory's compose
     project is chosen, and AmbiguousContainer is raised if that is not enough.
+    Docker and Podman are both asked; the engine that holds the container
+    becomes the engine for the rest of the run.
     """
-    eng = _engine()
-    if eng is None:
-        return None
-    if _run([eng, "inspect", container]).returncode == 0:
+    engines = _engines_to_search()
+    exact = [e for e in engines if _run([e, "inspect", container]).returncode == 0]
+    if exact:
+        if len(exact) > 1:
+            ids = {_run([e, "inspect", "--format", "{{.Id}}", container]).stdout.strip()
+                   for e in exact}
+            if len(ids) > 1:
+                raise AmbiguousContainer(
+                    f"{container!r} names a container under both {' and '.join(exact)}; "
+                    "set HIDDENFORGE_ENGINE=docker or HIDDENFORGE_ENGINE=podman")
+        _run_state["engine"] = exact[0]
         return container
-    candidates = _compose_candidates(eng, container)
-    return _pick_candidate(container, candidates)["id"] if candidates else None
+    candidates: list[dict] = []
+    for e in engines:
+        found = _compose_candidates(e, container)
+        candidates += [c for c in found if c["id"] not in {x["id"] for x in candidates}]
+    if not candidates:
+        return None
+    picked = _pick_candidate(container, candidates)
+    if picked["engine"] != engines[0]:
+        _eprint(f"note: {container!r} runs under {picked['engine']}, not {engines[0]}; "
+                f"using {picked['engine']}")
+    _run_state["engine"] = picked["engine"]
+    return picked["id"]
 
 
 def _docker_inspect(container: str) -> tuple[dict | None, str | None]:
-    eng = _engine()
-    if eng is None:
+    if _engine() is None:
         return None, "neither docker nor podman found on PATH"
     try:
         resolved = _resolve_container(container)
     except AmbiguousContainer as exc:
         return None, str(exc)
-    if resolved is None:
-        return None, f"container or compose service {container!r} not found"
+    eng = _engine()     # the engine that holds it, which resolving may have changed
+    if resolved is None or eng is None:
+        return None, (f"container or compose service {container!r} not found "
+                      f"(asked {', '.join(_engines_to_search())})")
     proc = _run([eng, "inspect", resolved])
     if proc.returncode != 0:
         return None, (proc.stderr.strip() or f"container {container!r} not found")
@@ -3927,6 +3978,7 @@ def _harden_streams() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _run_state["engine"] = None  # a run asks about one container; nothing carries over
     _harden_streams()
     args = build_parser().parse_args(argv)
     try:
