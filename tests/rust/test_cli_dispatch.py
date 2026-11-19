@@ -524,7 +524,7 @@ def test_a_write_that_fails_part_way_leaves_nothing_behind(scratch):
         resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100))
 
     p = subprocess.run(
-        [str(RUST), "setup", "-o", "out", "--backend", "web:80", "--non-interactive"],
+        [str(RUST), "setup", "-o", "out", "--backend", "web:80", "--non-interactive", "--json"],
         cwd=scratch,
         env=env_for(),
         capture_output=True,

@@ -101,7 +101,7 @@ def test_only_the_files_that_exist_are_listed(scratch):
 
     (r,), _d = both_setup(scratch, build, [[*WEB, "--json"]])
     assert (
-        json.loads(r.out)["error"]
+        error_of(r)
         == "out already contains deploy.sh, README.txt; pass --force to overwrite"
     )
 
@@ -131,7 +131,7 @@ def test_force_never_replaces_a_link_a_directory_or_a_fifo(scratch, kind):
 
     (r,), d = both_setup(scratch, build, [[*WEB, "--force", "--json"]])
     assert r.rc == 2
-    assert json.loads(r.out)["error"] == (
+    assert error_of(r) == (
         "refusing to replace deploy.sh in out: not a regular file (a symlink, directory or "
         "FIFO is not something setup wrote)"
     )
@@ -213,16 +213,15 @@ def test_setup_prompts_for_a_backend_on_a_terminal(scratch):
 
 def test_setup_prompt_abort_and_garbage(scratch):
     for typed in ("\n", "   \n"):
-        rc, out, _err = run_on_pty(["setup", "-o", "out"], scratch, typed)
-        assert rc == 130 and json.loads(out) == {
-            "ok": False,
-            "exit_code": 130,
-            "error": "aborted at prompt",
-        }, repr(typed)
-    rc, out, _err = run_on_pty(["setup", "-o", "out"], scratch, "\x04")  # EOF at the prompt
-    assert rc == 130 and json.loads(out)["error"] == "aborted at prompt"
-    rc, out, _err = run_on_pty(["setup", "-o", "out"], scratch, "no-port\n")
-    assert rc == 2 and json.loads(out)["error"] == "--backend must be host:port, got 'no-port'"
+        rc, out, err = run_on_pty(["setup", "-o", "out"], scratch, typed)
+        assert (rc, out) == (130, ""), repr(typed)
+        assert err.endswith("error: aborted at prompt\n"), repr(typed)
+    rc, out, err = run_on_pty(["setup", "-o", "out"], scratch, "\x04")  # EOF at the prompt
+    assert rc == 130 and err.endswith("error: aborted at prompt\n")
+    rc, out, err = run_on_pty(["setup", "-o", "out"], scratch, "no-port\n")
+    assert rc == 2 and err.endswith("error: --backend must be host:port, got 'no-port'\n")
+    rc, out, err = run_on_pty(["setup", "-o", "out", "--json"], scratch, "\n")
+    assert rc == 2 and json.loads(out)["error"].startswith("--backend service:port is required")
     rc, out, _err = run_on_pty(["setup", "-o", "out"], scratch, "web:80\n")
     assert not (scratch / "out" / "ghost").exists()
     assert rc == 0
@@ -233,7 +232,7 @@ def test_setup_non_interactive_or_no_terminal_never_prompts(scratch):
         rc, _out, err = run_on_pty(args, scratch, "web:80\n")
         assert rc == 2 and "Backend service" not in err, args
     r = rust(["setup", "-o", "out"], scratch)  # stdin is /dev/null
-    assert r.rc == 2 and json.loads(r.out)["error"] == (
+    assert r.rc == 2 and error_of(r) == (
         "--backend service:port is required (or --service/--services)"
     )
 
@@ -284,7 +283,7 @@ def test_client_auth_add_list_remove_cycle(ca):
     assert json.loads(r.out)["first_client"] is False
 
     r = ca("add", "--keys", "keys", "--name", "svc", "--client", "alice", "--json")
-    assert r.rc == 1 and json.loads(r.out)["error"] == (
+    assert r.rc == 1 and error_of(r) == (
         "client alice already exists for svc; remove it first to issue a new key"
     )
 
@@ -340,7 +339,7 @@ def test_client_auth_text_output(ca):
 def test_client_auth_refusals(ca, scratch):
     def err(*args):
         r = ca(*args)
-        return r.rc, json.loads(r.out)["error"]
+        return r.rc, error_of(r)
 
     assert err("list", "--keys", "keys", "--name", "nope") == (
         2,
@@ -362,7 +361,7 @@ def test_client_auth_refusals(ca, scratch):
 
 def test_client_auth_names_are_checked_before_the_directory(ca):
     r = ca("list", "--keys", "nowhere", "--name=-bad")
-    assert r.rc == 2 and "invalid service name" in json.loads(r.out)["error"]
+    assert r.rc == 2 and "invalid service name" in error_of(r)
 
 
 @pytest.mark.parametrize("client", ["a", "a-b", "a_b", "0", "a" * 63])
@@ -377,7 +376,7 @@ def test_client_auth_refuses_to_follow_links_in_the_auth_dir(ca, scratch):
     write(scratch / "elsewhere", "precious")
     (auth / "evil.auth").symlink_to(scratch / "elsewhere")
     r = ca("remove", "--keys", "keys", "--name", "svc", "--client", "evil", "--json")
-    assert r.rc == 1 and "is not a regular file; refusing to touch it" in json.loads(r.out)["error"]
+    assert r.rc == 1 and "is not a regular file; refusing to touch it" in error_of(r)
     assert (scratch / "elsewhere").read_text() == "precious"
 
 
@@ -404,7 +403,12 @@ HINT = (
 
 
 def error_of(r):
-    return json.loads(r.out)["error"]
+    """The error text, from the document under --json and from the one `error:` line
+    on stderr otherwise."""
+    if r.out.startswith("{"):
+        return json.loads(r.out)["error"]
+    assert r.out == "" and r.err.startswith("error: ") and r.err.count("\n") == 1, r
+    return r.err[len("error: "):-1]
 
 
 @pytest.fixture
@@ -711,13 +715,13 @@ def test_unseal_names_come_from_the_flag_or_the_environment(scratch):
         "sorted, lowercased, underscores to hyphens, duplicates and invalid names dropped"
     )
     r = unseal(scratch, "--passphrase-file", "pp", "--json")
-    assert (r.rc, json.loads(r.out)["error"]) == (
+    assert (r.rc, error_of(r)) == (
         2,
         "no service named: pass --name, or run it in "
         "the tor service, where <NAME>_TOR_SERVICE_HOSTS is set",
     )
     r = unseal(scratch, "--passphrase-file", "pp", "--name", "Bad")
-    assert r.rc == 2 and json.loads(r.out)["error"].startswith("invalid service name 'Bad'")
+    assert r.rc == 2 and error_of(r).startswith("invalid service name 'Bad'")
 
 
 def test_unseal_text_output(scratch):
@@ -766,11 +770,11 @@ def test_unseal_refuses_a_short_passphrase(scratch, source):
         )
         r = type("R", (), {"rc": p.returncode, "out": p.stdout})
     assert r.rc == 1
-    assert "the passphrase is 11 characters; at least" in json.loads(r.out)["error"]
+    assert "the passphrase is 11 characters; at least" in error_of(r)
 
 
 def test_unseal_a_missing_passphrase_file_is_an_error(scratch):
     r = unseal(scratch, "--name", "hftest-one", "--passphrase-file", "absent")
-    assert r.rc == 1 and json.loads(r.out)["error"].startswith(
+    assert r.rc == 1 and error_of(r).startswith(
         "cannot read the passphrase file absent: "
     )

@@ -1756,7 +1756,7 @@ fn cmd_setup(a: &Args) -> i32 {
     })();
     match r {
         Ok(rc) => rc,
-        Err((code, e)) => emit_json(code, vec![("error", e.into())]),
+        Err((code, e)) => fail_or_json(a, code, vec![("error", e.into())]),
     }
 }
 
@@ -1847,7 +1847,8 @@ fn rotate_inside(keys: &str) -> Result<(String, Vec<String>), (i32, String)> {
 fn cmd_rotate(a: &Args) -> i32 {
     let keys = py_path(&a.get("keys").map_or_else(default_keys_env, String::from));
     if !is_dir(&keys) {
-        return emit_json(
+        return fail_or_json(
+            a,
             EXIT_USAGE,
             vec![
                 ("keys", keys.as_str().into()),
@@ -1859,7 +1860,8 @@ fn cmd_rotate(a: &Args) -> i32 {
         );
     }
     if py::strip_str(a.get("confirm").unwrap_or("")) != "ROTATE" {
-        return emit_json(
+        return fail_or_json(
+            a,
             EXIT_USAGE,
             vec![
                 ("keys", keys.as_str().into()),
@@ -1874,7 +1876,8 @@ fn cmd_rotate(a: &Args) -> i32 {
         rotate_inside(&keys).map(|(a, m)| (a, Some(m)))
     } else {
         if !access(&keys, libc::W_OK) {
-            return emit_json(
+            return fail_or_json(
+                a,
                 EXIT_FAIL,
                 vec![
                     ("keys", keys.as_str().into()),
@@ -1898,11 +1901,12 @@ fn cmd_rotate(a: &Args) -> i32 {
             .map_err(|e| (EXIT_FAIL, py::oserror(e.raw_os_error().unwrap_or(0))))
     };
     match res {
-        Err((EXIT_USAGE, e)) => emit_json(
+        Err((EXIT_USAGE, e)) => fail_or_json(
+            a,
             EXIT_USAGE,
             vec![("keys", keys.as_str().into()), ("error", e.into())],
         ),
-        Err((code, e)) => emit_json(code, vec![("error", e.into())]),
+        Err((code, e)) => fail_or_json(a, code, vec![("error", e.into())]),
         Ok((archived, moved)) => {
             let note = "A running container keeps serving the old address from memory until it is restarted; restart it to generate the new one.";
             if a.flag("json") {
@@ -1990,7 +1994,7 @@ fn cmd_backup(a: &Args) -> i32 {
         passphrase_check(a, &tool)?;
         Err(tool_missing(&tool))
     })();
-    r.unwrap_or_else(|e| emit_json(EXIT_USAGE, vec![("error", e.into())]))
+    r.unwrap_or_else(|e| fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]))
 }
 
 fn cmd_restore(a: &Args) -> i32 {
@@ -2015,7 +2019,7 @@ fn cmd_restore(a: &Args) -> i32 {
         passphrase_check(a, &tool)?;
         Err(tool_missing(&tool))
     })();
-    r.unwrap_or_else(|e| emit_json(EXIT_USAGE, vec![("error", e.into())]))
+    r.unwrap_or_else(|e| fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]))
 }
 
 fn cmd_crypt(a: &Args) -> i32 {
@@ -2027,7 +2031,7 @@ fn cmd_crypt(a: &Args) -> i32 {
         passphrase_check(a, &tool)?;
         Err(tool_missing(&tool))
     })();
-    r.unwrap_or_else(|e| emit_json(EXIT_USAGE, vec![("error", e.into())]))
+    r.unwrap_or_else(|e| fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]))
 }
 
 // ── vanity (vanity.py) ──
