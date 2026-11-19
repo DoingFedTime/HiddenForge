@@ -9,10 +9,17 @@ if ! command -v docker >/dev/null 2>&1; then
     echo "docker not installed. Install Docker Engine first." >&2
     exit 1
 fi
+if [ ! -f "$BASE" ]; then
+    echo "error: $BASE not found. Put your own compose.yml, with your backend service," >&2
+    echo "in $(pwd), next to compose.service.yml, or give its path: ./deploy.sh <path>" >&2
+    exit 1
+fi
 
 echo "==> Preparing key directory ./tor-keys"
 mkdir -p ./tor-keys
-chmod 700 ./tor-keys 2>/dev/null || :
+# Traverse-only for the container's tor user (uid 100), as the container sets it;
+# never 0700, which would lock a running container out of its keys.
+chmod 751 ./tor-keys 2>/dev/null || :
 
 echo "==> Bringing the stack up"
 docker compose -f "$BASE" -f compose.service.yml up -d

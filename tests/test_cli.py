@@ -1787,6 +1787,61 @@ def test_deploy_sh_does_not_claim_a_file_that_is_not_there_yet(hf, tmp_path, cap
     assert "./tor-keys/$svc.onion" in sh and "once the service is reachable" in sh
 
 
+@pytest.fixture
+def fake_docker_path(tmp_path):
+    """PATH with a `docker` that only answers, so deploy.sh runs without an engine."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "docker").write_text(
+        '#!/bin/sh\ncase " $* " in *" exec "*) echo "myapp abc.onion";; esac\nexit 0\n')
+    (bindir / "docker").chmod(0o755)
+    return f"{bindir}:{os.environ['PATH']}"
+
+
+def _run_deploy_sh(hf, out, path_env, *extra_setup):
+    hf.main(["setup", "--backend", "web:80", "--keys", "./tor-keys", "-o", str(out),
+             "--force", "--json", *extra_setup])
+    return subprocess.run(["bash", str(out / "deploy.sh")], capture_output=True, text=True,
+                          env={**os.environ, "PATH": path_env}, cwd=out.parent)
+
+
+def test_deploy_sh_without_compose_yml_says_where_it_goes_and_creates_nothing(
+        hf, tmp_path, capsys, fake_docker_path):
+    out = tmp_path / "out"
+    r = _run_deploy_sh(hf, out, fake_docker_path)
+    capsys.readouterr()
+    assert r.returncode == 1
+    assert "compose.yml not found" in r.stderr and str(out) in r.stderr
+    assert not (out / "tor-keys").exists()
+
+
+def test_deploy_sh_leaves_the_key_directory_traversable_on_every_run(
+        hf, tmp_path, capsys, fake_docker_path):
+    """The container's tor user (uid 100) is "other" to the host user who owns the
+    key directory. 0700 here locked a running container out of its keys when
+    deploy.sh was run again: unhealthy, address not published."""
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "compose.yml").write_text("services: {}\n")
+    for _ in range(2):
+        r = _run_deploy_sh(hf, out, fake_docker_path)
+        capsys.readouterr()
+        assert r.returncode == 0, r.stderr
+        assert stat.S_IMODE((out / "tor-keys").stat().st_mode) == 0o751
+    # a directory the container already opened up is never closed by a re-run
+    os.chmod(out / "tor-keys", 0o755)
+    r = _run_deploy_sh(hf, out, fake_docker_path)
+    capsys.readouterr()
+    assert r.returncode == 0 and stat.S_IMODE((out / "tor-keys").stat().st_mode) & 0o001
+
+
+def test_no_root_deploy_sh_keeps_the_directory_private_to_the_tor_user(hf, tmp_path, capsys):
+    hf.main(["setup", "--backend", "web:80", "--no-root", "-o", str(tmp_path), "--json"])
+    capsys.readouterr()
+    sh = (tmp_path / "deploy.sh").read_text()
+    assert "chmod 700 ./tor-keys" in sh and "chmod 751" not in sh
+
+
 def test_podman_deploy_sh_prints_the_command_that_reads_the_address(hf, tmp_path, capsys):
     hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", "podman",
              "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])

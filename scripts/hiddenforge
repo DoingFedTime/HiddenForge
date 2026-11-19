@@ -2117,6 +2117,18 @@ fi"""
                         "    exit 1\nfi")
         up = "docker compose"
     container_q = shlex.quote(container)
+    # The key directory's mode. Not 0700 for the default (root) container: its tor
+    # user (uid 100) is "other" to the host user who owns the directory and must be
+    # able to traverse it, which is the 0751 the container itself sets on start. A
+    # 0700 here locked a running container out of its keys on every re-run of
+    # deploy.sh (healthcheck unpublished, container unhealthy). 0751 is idempotent.
+    # In no-root mode the directory is handed to tor (below), so 0700 is exact.
+    if no_root:
+        key_mode = f"chmod 700 {keys_q} 2>/dev/null || :\n"
+    else:
+        key_mode = ("# Traverse-only for the container's tor user (uid 100), as the container "
+                    "sets it;\n# never 0700, which would lock a running container out of its keys.\n"
+                    f"chmod 751 {keys_q} 2>/dev/null || :\n")
     # No-root mode: the key directory must belong to the tor user (100:101)
     # before the container starts, since nothing inside it may chown.
     if not no_root:
@@ -2182,11 +2194,15 @@ cd "$(dirname "$0")"
 
 BASE="${{1:-compose.yml}}"
 {engine_check}
+if [ ! -f "$BASE" ]; then
+    echo "error: $BASE not found. Put your own compose.yml, with your backend service," >&2
+    echo "in $(pwd), next to compose.service.yml, or give its path: ./deploy.sh <path>" >&2
+    exit 1
+fi
 
 echo "==> Preparing key directory {keys_dir_display}"
 mkdir -p {keys_q}
-chmod 700 {keys_q} 2>/dev/null || :
-{own_step}
+{key_mode}{own_step}
 echo "==> Bringing the stack up"
 {up} -f "$BASE" -f compose.service.yml up -d
 

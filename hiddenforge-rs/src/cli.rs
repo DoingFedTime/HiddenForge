@@ -1303,6 +1303,13 @@ fi"#
         )
     };
     let container_q = shlex_quote(o.container);
+    // 0751 for the default (root) container, whose tor user (uid 100) must traverse
+    // the directory; 0700 in no-root mode, where the directory is handed to tor.
+    let key_mode = if o.no_root {
+        format!("chmod 700 {keys_q} 2>/dev/null || :\n")
+    } else {
+        format!("# Traverse-only for the container's tor user (uid 100), as the container sets it;\n# never 0700, which would lock a running container out of its keys.\nchmod 751 {keys_q} 2>/dev/null || :\n")
+    };
     let mut own_step = if !o.no_root {
         String::new()
     } else if o.runtime == "podman" {
@@ -1351,11 +1358,15 @@ cd "$(dirname "$0")"
 
 BASE="${{1:-compose.yml}}"
 {engine_check}
+if [ ! -f "$BASE" ]; then
+    echo "error: $BASE not found. Put your own compose.yml, with your backend service," >&2
+    echo "in $(pwd), next to compose.service.yml, or give its path: ./deploy.sh <path>" >&2
+    exit 1
+fi
 
 echo "==> Preparing key directory {disp}"
 mkdir -p {keys_q}
-chmod 700 {keys_q} 2>/dev/null || :
-{own_step}
+{key_mode}{own_step}
 echo "==> Bringing the stack up"
 {up} -f "$BASE" -f compose.service.yml up -d
 
