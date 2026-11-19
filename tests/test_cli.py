@@ -772,6 +772,111 @@ def test_doctor_apparmor_podman_engine_without_podman_command_is_a_warning(
     assert "cannot tell" in check["detail"]
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# several compose stacks run a `tor` service: pick the current directory's
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _fake_engine(hf, monkeypatch, stacks, engine="docker"):
+    """stacks: {project: workdir}. Each runs a container named <project>-tor-1."""
+    ids = {p: (p[0] * 64) for p in stacks}
+
+    def run(cmd, **kw):
+        assert cmd[0] == engine
+        if cmd[1] == "inspect" and "--format" not in cmd:
+            return subprocess.CompletedProcess(cmd, 1, "", "Error: No such object")
+        if cmd[1] == "ps":
+            if "label=com.docker.compose.service=tor" not in cmd:
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return subprocess.CompletedProcess(
+                cmd, 0, "".join(i[:12] + "\n" for i in ids.values()), "")
+        if cmd[1] == "inspect":
+            out = ""
+            for want in cmd[4:]:
+                for proj, cid in ids.items():
+                    if cid.startswith(want):
+                        labels = {"com.docker.compose.service": "tor",
+                                  "com.docker.compose.project": proj,
+                                  "com.docker.compose.project.working_dir": stacks[proj]}
+                        out += f"{cid}|/{proj}-tor-1|{json.dumps(labels)}\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+
+    monkeypatch.setattr(hf, "_run", run)
+    monkeypatch.setattr(hf, "_engine", lambda: engine)
+    monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
+    return ids
+
+
+def test_resolve_container_single_stack_is_used_from_anywhere(hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"solo": "/srv/solo"})
+    monkeypatch.chdir(tmp_path)
+    assert hf._resolve_container("tor") == ids["solo"]
+
+
+def test_resolve_container_prefers_the_current_directorys_stack(hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"alpha": "/srv/a", "bravo": "/srv/b"})
+    for name in ("alpha", "bravo"):
+        d = tmp_path / name
+        d.mkdir()
+        monkeypatch.chdir(d)
+        assert hf._resolve_container("tor") == ids[name]
+
+
+def test_resolve_container_default_project_name_is_normalised_like_compose(
+        hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"myapp_2": "/x", "other": "/y"})
+    d = tmp_path / "My App_2"
+    d.mkdir()
+    monkeypatch.chdir(d)
+    assert hf._resolve_container("tor") == ids["myapp_2"]
+
+
+def test_resolve_container_compose_project_name_overrides_the_directory(
+        hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"alpha": "/srv/a", "bravo": "/srv/b"})
+    (tmp_path / "alpha").mkdir()
+    monkeypatch.chdir(tmp_path / "alpha")
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "bravo")
+    assert hf._resolve_container("tor") == ids["bravo"]
+
+
+def test_resolve_container_working_dir_label_matches_a_renamed_project(
+        hf, monkeypatch, tmp_path):
+    """`docker compose -p name` gives a project that is not the directory's name."""
+    ids = _fake_engine(hf, monkeypatch, {"hfix-one": str(tmp_path / "one"),
+                                         "hfix-two": str(tmp_path / "two")})
+    (tmp_path / "two").mkdir()
+    monkeypatch.chdir(tmp_path / "two")
+    assert hf._resolve_container("tor") == ids["hfix-two"]
+
+
+@pytest.mark.parametrize("command", ["status", "doctor", "show"])
+def test_ambiguous_stacks_fail_and_list_the_candidates(hf, monkeypatch, tmp_path, capsys,
+                                                       command):
+    _fake_engine(hf, monkeypatch, {"alpha": "/srv/a", "bravo": "/srv/b"})
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    argv = [command, "--container", "tor", "--keys", str(tmp_path), "--json"]
+    if command == "show":
+        argv += ["--name", "myapp"]
+    rc = hf.main(argv)
+    doc = json.loads(capsys.readouterr().out)
+    assert rc == hf.EXIT_USAGE and doc["ok"] is False
+    err = doc["error"]
+    assert "alpha-tor-1" in err and "bravo-tor-1" in err and "--container" in err
+    assert "COMPOSE_PROJECT_NAME" in err
+
+
+def test_exact_container_name_is_never_ambiguous(hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {"alpha": "/srv/a", "bravo": "/srv/b"})
+    run = hf._run
+    monkeypatch.setattr(hf, "_run", lambda cmd, **kw: (
+        subprocess.CompletedProcess(cmd, 0, "[{}]", "") if cmd[:3] == ["docker", "inspect",
+                                                                       "bravo-tor-1"]
+        else run(cmd, **kw)))
+    assert hf._resolve_container("bravo-tor-1") == "bravo-tor-1"
+
+
 def _restart_checks(hf, monkeypatch, capsys, tmp_path, policy, engine,
                     linger="Linger=yes", unit="enabled"):
     os.chmod(tmp_path, 0o700)
