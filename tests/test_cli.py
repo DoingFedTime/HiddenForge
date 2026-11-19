@@ -855,11 +855,78 @@ def test_resolve_container_compose_project_name_overrides_the_directory(
 def test_resolve_container_working_dir_label_matches_a_renamed_project(
         hf, monkeypatch, tmp_path):
     """`docker compose -p name` gives a project that is not the directory's name."""
-    ids = _fake_engine(hf, monkeypatch, {"hfix-one": str(tmp_path / "one"),
-                                         "hfix-two": str(tmp_path / "two")})
+    ids = _fake_engine(hf, monkeypatch, {"ione": str(tmp_path / "one"),
+                                         "two2": str(tmp_path / "two")})
     (tmp_path / "two").mkdir()
     monkeypatch.chdir(tmp_path / "two")
-    assert hf._resolve_container("tor") == ids["hfix-two"]
+    assert hf._resolve_container("tor") == ids["two2"]
+
+
+def test_a_subdirectory_of_a_stack_belongs_to_that_stack(hf, monkeypatch, tmp_path):
+    """The working-dir label is the stack's folder; `cd deploy/scripts` inside it is
+    still that stack, and used to be reported as ambiguous."""
+    ids = _fake_engine(hf, monkeypatch, {"ione": str(tmp_path / "one"),
+                                         "two2": str(tmp_path / "two")})
+    (tmp_path / "two" / "sub" / "deeper").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "two" / "sub" / "deeper")
+    assert hf._resolve_container("tor") == ids["two2"]
+
+
+def test_a_folder_that_only_starts_with_the_stacks_name_is_not_inside_it(
+        hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {"ione": str(tmp_path / "one"),
+                                   "two2": str(tmp_path / "two")})
+    (tmp_path / "one-extra").mkdir()
+    monkeypatch.chdir(tmp_path / "one-extra")
+    with pytest.raises(hf.AmbiguousContainer):
+        hf._resolve_container("tor")
+
+
+def test_of_nested_stacks_the_deeper_folder_wins(hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"outer": str(tmp_path / "srv"),
+                                         "inner": str(tmp_path / "srv" / "inner")})
+    (tmp_path / "srv" / "inner" / "x").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "srv" / "inner" / "x")
+    assert hf._resolve_container("tor") == ids["inner"]
+    monkeypatch.chdir(tmp_path / "srv")
+    hf._run_state["resolved"] = {}
+    assert hf._resolve_container("tor") == ids["outer"]
+
+
+def test_the_name_key_of_the_compose_file_is_the_projects_name(hf, monkeypatch, tmp_path):
+    """`name:` at the top of compose.yml beats the folder's name in Compose."""
+    ids = _fake_engine(hf, monkeypatch, {"blue": "/srv/b", "green": "/srv/g"})
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "compose.yml").write_text(
+        "# my stack\nname: \"green\"   # not the folder\nservices:\n  tor: {}\n")
+    monkeypatch.chdir(tmp_path / "deploy")
+    assert hf._resolve_container("tor") == ids["green"]
+
+
+def test_compose_project_name_in_dot_env_is_the_projects_name(hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"blue": "/srv/b", "green": "/srv/g"})
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "compose.yml").write_text("name: blue\nservices: {}\n")
+    (tmp_path / "deploy" / ".env").write_text("A=1\nexport COMPOSE_PROJECT_NAME='green'\n")
+    monkeypatch.chdir(tmp_path / "deploy")
+    assert hf._resolve_container("tor") == ids["green"]
+
+
+def test_the_project_directory_is_found_from_a_subfolder(hf, monkeypatch, tmp_path):
+    ids = _fake_engine(hf, monkeypatch, {"blue": "/srv/b", "green": "/srv/g"})
+    (tmp_path / "deploy" / "scripts").mkdir(parents=True)
+    (tmp_path / "deploy" / "compose.yaml").write_text("name: green\nservices: {}\n")
+    monkeypatch.chdir(tmp_path / "deploy" / "scripts")
+    assert hf._resolve_container("tor") == ids["green"]
+
+
+def test_an_interpolated_project_name_is_not_guessed(hf, monkeypatch, tmp_path):
+    _fake_engine(hf, monkeypatch, {"blue": "/srv/b", "green": "/srv/g"})
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "compose.yml").write_text("name: ${STACK}\nservices: {}\n")
+    monkeypatch.chdir(tmp_path / "deploy")
+    with pytest.raises(hf.AmbiguousContainer):
+        hf._resolve_container("tor")
 
 
 def test_a_podman_stack_is_found_when_docker_holds_nothing(hf, monkeypatch, tmp_path, capsys):
@@ -894,8 +961,8 @@ def test_ambiguity_across_engines_names_the_engines(hf, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(hf.AmbiguousContainer) as exc:
         hf._resolve_container("tor")
-    assert "alpha-tor-1 (project alpha, docker)" in str(exc.value)
-    assert "bravo-tor-1 (project bravo, podman)" in str(exc.value)
+    assert "alpha-tor-1 (project alpha, folder /srv/a, docker)" in str(exc.value)
+    assert "bravo-tor-1 (project bravo, folder /srv/b, podman)" in str(exc.value)
 
 
 def test_a_pinned_engine_is_the_only_one_asked(hf, monkeypatch, tmp_path):
@@ -926,8 +993,10 @@ def test_ambiguous_stacks_fail_and_list_the_candidates(hf, monkeypatch, tmp_path
     doc = json.loads(capsys.readouterr().out)
     assert rc == hf.EXIT_USAGE and doc["ok"] is False
     err = doc["error"]
-    assert "alpha-tor-1" in err and "bravo-tor-1" in err and "--container" in err
-    assert "COMPOSE_PROJECT_NAME" in err
+    assert "alpha-tor-1" in err and "bravo-tor-1" in err
+    # exactly how to choose: a name to pass, or the folder to be in
+    assert "--container alpha-tor-1" in err and "cd into the folder" in err
+    assert "/srv/a" in err and "/srv/b" in err
 
 
 def test_a_container_is_resolved_once_however_often_it_is_asked_for(

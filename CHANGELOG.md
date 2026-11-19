@@ -48,8 +48,13 @@ read a little differently (see below), and the compose file is unchanged.
 - **`status`, `show` and `doctor` report the right stack.** With several compose
   projects each running a `tor` service, the first match was used, and it could be
   another stack. The project of the current directory (or `COMPOSE_PROJECT_NAME`)
-  is preferred. If that does not settle it, the command stops, lists the
-  candidates and says to pass `--container <name>`.
+  is preferred: its project name (from `COMPOSE_PROJECT_NAME`, the `.env` file, the
+  `name:` key of its compose file, or the folder's name) or its working folder,
+  including any subfolder of it. If that does not settle it, the command stops,
+  lists the candidates with their folders and says to pass `--container <name>` or
+  to `cd` into the stack. **A script that runs `status`, `show` or `doctor` from
+  elsewhere while two or more stacks run a `tor` service must now pass
+  `--container`;** before, it silently got the first stack.
 - **They also look in Podman.** Without `DOCKER_HOST` pointing at Podman's socket
   they asked only the rootful Docker engine and reported nothing, or somebody
   else's `tor`. Docker and Podman are both asked now, and the CLI says which one

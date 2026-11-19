@@ -847,19 +847,74 @@ COMPOSE_PROJECT_LABELS = ("com.docker.compose.project", "io.podman.compose.proje
 COMPOSE_WORKDIR_LABEL = "com.docker.compose.project.working_dir"
 
 
+COMPOSE_FILE_NAMES = ("compose.yaml", "compose.yml", "docker-compose.yaml",
+                      "docker-compose.yml", "podman-compose.yml", "podman-compose.yaml")
+_PROJECT_NAME_ENV_RE = re.compile(
+    r"^\s*(?:export\s+)?COMPOSE_PROJECT_NAME\s*=\s*(.*?)\s*$", re.MULTILINE)
+_PROJECT_NAME_KEY_RE = re.compile(r"^name\s*:\s*(.*?)\s*$", re.MULTILINE)
+
+
+def _unquote_value(raw: str) -> str:
+    """A `.env` or YAML scalar without its quotes or trailing comment; "" if it
+    is empty or an interpolation (`${VAR}`) that cannot be resolved from here."""
+    raw = raw.strip()
+    if raw[:1] in ("'", '"') and raw.count(raw[0]) >= 2:
+        value = raw[1:raw.index(raw[0], 1)]
+    else:
+        value = raw.split(" #", 1)[0].strip()
+    return "" if "$" in value else value
+
+
+def _compose_project_of_dir(directory: Path) -> str | None:
+    """The project name `directory`'s own files set, which Compose ranks above the
+    directory's name: COMPOSE_PROJECT_NAME in its .env, then `name:` at the top
+    of its compose file. None when neither says."""
+    def head(path: Path) -> str:
+        try:
+            with open(path, "rb") as fh:
+                return fh.read(65536).decode("utf-8", "replace")
+        except OSError:
+            return ""
+    found = _PROJECT_NAME_ENV_RE.findall(head(directory / ".env"))
+    if found and (value := _unquote_value(found[-1])):
+        return value
+    for fname in COMPOSE_FILE_NAMES:
+        text = head(directory / fname)
+        if text and (m := _PROJECT_NAME_KEY_RE.search(text)) and (
+                value := _unquote_value(m.group(1))):
+            return value
+    return None
+
+
+def _normalise_project(raw: str) -> set[str]:
+    """The forms of a project name the engines' compose tools store: Docker Compose
+    lowercases and drops characters outside a-z 0-9 _ -; podman-compose keeps
+    letters and digits only."""
+    base = raw.lower()
+    return {x for x in (re.sub(r"[^a-z0-9_-]", "", base).lstrip("_-"),
+                        re.sub(r"[^a-z0-9]", "", base)) if x}
+
+
 def _cwd_compose_projects() -> set[str]:
     """The compose project names the current directory stands for.
 
-    COMPOSE_PROJECT_NAME when set; otherwise the name Compose derives from the
-    directory (lowercased, characters outside a-z 0-9 _ - removed; podman-compose
-    keeps letters and digits only).
+    In the order Compose itself ranks them: COMPOSE_PROJECT_NAME in the
+    environment, then in the project directory's .env, then `name:` in its compose
+    file, then the directory's own name. The project directory is the nearest
+    folder, from here upwards, that holds a compose file, as Compose finds it. A
+    project given with `-p` is not written anywhere; its stack is found by its
+    working-directory label instead (_pick_candidate).
     """
     env = os.environ.get("COMPOSE_PROJECT_NAME")
     if env:
-        return {env}
-    base = Path.cwd().name.lower()
-    return {x for x in (re.sub(r"[^a-z0-9_-]", "", base).lstrip("_-"),
-                        re.sub(r"[^a-z0-9]", "", base)) if x}
+        return {env, *_normalise_project(env)}
+    cwd = Path.cwd()
+    project_dir = next((d for d in (cwd, *cwd.parents)
+                        if any((d / f).is_file() for f in COMPOSE_FILE_NAMES)), cwd)
+    named = _compose_project_of_dir(project_dir)
+    if named:
+        return {named, *_normalise_project(named)}
+    return _normalise_project(project_dir.name)
 
 
 def _compose_candidates(eng: str, service: str) -> list[dict]:
@@ -891,31 +946,59 @@ def _compose_candidates(eng: str, service: str) -> list[dict]:
     return list(seen.values())
 
 
+def _workdir_depth(workdir: str, cwd: set[str]) -> int:
+    """How deep the stack's working directory is when the current directory is that
+    directory or one of its subdirectories; -1 when it is neither."""
+    if not workdir or workdir == "/":
+        return -1
+    roots = {workdir, os.path.realpath(workdir)}
+    for here in cwd:
+        for root in roots:
+            if here == root or here.startswith(root.rstrip("/") + "/"):
+                return len(root.rstrip("/"))
+    return -1
+
+
 def _pick_candidate(service: str, candidates: list[dict]) -> dict:
     """The one container to use out of several that run the same compose service.
 
     The first match used to win, so with two stacks each running a `tor` service
     `status`, `show` and `doctor` could report the OTHER stack with no sign
-    that they had. The stack of the current directory is preferred; if that
-    does not settle it, say so and list what there is.
+    that they had. A stack belongs to the current directory when its project name
+    is one the directory stands for (_cwd_compose_projects) or its working
+    directory is this directory or contains it, so a subfolder of a stack counts.
+    Of two stacks that both contain it, the deeper one is meant. If that does not
+    settle it, say so, list what there is and say how to choose.
     """
     if len(candidates) == 1:
         return candidates[0]
     projects = _cwd_compose_projects()
-    cwd = {str(Path.cwd()), str(Path.cwd().resolve())}
-    here = [c for c in candidates if c["project"] in projects or c["workdir"] in cwd]
+    cwd = {str(Path.cwd()), os.path.realpath(Path.cwd())}
+    here = [c for c in candidates
+            if c["project"] in projects or _workdir_depth(c["workdir"], cwd) >= 0]
+    if len(here) > 1:
+        # By directory, the stack whose folder is closest to here; a project name
+        # alone cannot rank them.
+        deepest = max(_workdir_depth(c["workdir"], cwd) for c in here)
+        if deepest >= 0:
+            here = [c for c in here if _workdir_depth(c["workdir"], cwd) == deepest]
     if len(here) == 1:
         return here[0]
     engines = {c["engine"] for c in candidates}
-    listing = ", ".join(
-        f"{c['name']} (project {c['project'] or '-'}"
-        + (f", {c['engine']}" if len(engines) > 1 else "") + ")" for c in candidates)
+
+    def describe(c: dict) -> str:
+        return (f"{c['name']} (project {c['project'] or '-'}"
+                + (f", folder {c['workdir']}" if c["workdir"] else "")
+                + (f", {c['engine']}" if len(engines) > 1 else "") + ")")
+
     why = ("more than one of them belongs to this directory's compose project"
-           if here else "none of them belongs to this directory's compose project")
+           if here else "none of them belongs to this directory")
     raise AmbiguousContainer(
-        f"compose service {service!r} runs in {len(candidates)} containers: {listing}; "
-        f"{why}. Run this from the directory of the stack you mean, set "
-        "COMPOSE_PROJECT_NAME, or pass --container <one of those names>")
+        f"compose service {service!r} runs in {len(candidates)} containers: "
+        f"{', '.join(describe(c) for c in candidates)}; {why}. Say which: pass "
+        f"--container NAME with one of those names (for example "
+        f"--container {candidates[0]['name']}), or cd into the folder of the stack "
+        "you mean and run the command again")
 
 
 def _engines_to_search() -> list[str]:
