@@ -266,6 +266,23 @@ fn int_arg(a: &Args, k: &str, default: i64) -> i64 {
 
 // ───────────────────────────── shared helpers ───────────────────────────────
 
+/// An error result: the JSON document under --json, one `error:` line otherwise
+/// (the host CLI's `_fail`).
+fn fail_or_json(a: &Args, rc: i32, fields: Vec<(&str, Json)>) -> i32 {
+    if a.flag("json") {
+        return emit_json(rc, fields);
+    }
+    let msg = fields
+        .iter()
+        .find_map(|(k, v)| match (*k, v) {
+            ("error", Json::Str(m)) => Some(m.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "failed".to_string());
+    eprintln!("error: {msg}");
+    rc
+}
+
 fn emit_json(rc: i32, fields: Vec<(&str, Json)>) -> i32 {
     let mut doc = Json::obj()
         .with("ok", (rc == 0).into())
@@ -723,23 +740,24 @@ fn cmd_show(a: &Args) -> i32 {
     let keys = py_path(&a.get("keys").map_or_else(default_keys_env, String::from));
     if let Some(c) = a.get("container") {
         if let Err(e) = validate_container(c) {
-            return emit_json(EXIT_USAGE, vec![("error", e.into())]);
+            return fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]);
         }
         // Inside the image there is no engine to ask; the container IS here.
     }
     if let Some(name) = a.get("name") {
         if let Err(e) = validate_name(name) {
-            return emit_json(EXIT_USAGE, vec![("error", e.into())]);
+            return fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]);
         }
         let e = address_for(&keys, name);
         if e.source.as_deref() == Some("inconsistent") {
             let mut f = e.fields();
             f.push(("keys", keys.as_str().into()));
             f.push(("error", inconsistent_error(&e).into()));
-            return emit_json(EXIT_FAIL, f);
+            return fail_or_json(a, EXIT_FAIL, f);
         }
         if e.onion.is_none() {
-            return emit_json(
+            return fail_or_json(
+                a,
                 EXIT_NOT_READY,
                 vec![
                     ("name", name.into()),
@@ -761,7 +779,8 @@ fn cmd_show(a: &Args) -> i32 {
         .map(|n| address_for(&keys, n))
         .collect();
     if !is_dir(&keys) {
-        return emit_json(
+        return fail_or_json(
+            a,
             EXIT_USAGE,
             vec![
                 ("keys", keys.as_str().into()),
@@ -773,7 +792,8 @@ fn cmd_show(a: &Args) -> i32 {
         );
     }
     if entries.is_empty() {
-        return emit_json(
+        return fail_or_json(
+            a,
             EXIT_USAGE,
             vec![
                 ("keys", keys.as_str().into()),

@@ -194,6 +194,18 @@ def emit_json(rc: int, **fields) -> int:
     return rc
 
 
+def _fail(args, rc: int, **fields) -> int:
+    """An error result: the JSON document under --json, one `error:` line otherwise.
+
+    emit_json alone printed the machine document to a person at a terminal, who
+    got `{"error": ..., "exit_code": 2, "ok": false}` for a mistyped name.
+    """
+    if getattr(args, "json", False):
+        return emit_json(rc, **fields)
+    _eprint(f"error: {fields.get('error', 'failed')}")
+    return rc
+
+
 def _narrate(args, message: str) -> None:
     """Human narration; in --json mode goes to stderr so stdout stays one doc."""
     if getattr(args, "json", False):
@@ -720,12 +732,12 @@ def cmd_show(args) -> int:
             validate_name(args.name)
             entry = _fill_from_container(address_for(keys, args.name), container)
             if entry["source"] == "inconsistent":
-                return emit_json(EXIT_FAIL, **entry, keys=str(keys),
-                                 error=_inconsistent_error(entry))
+                return _fail(args, EXIT_FAIL, **entry, keys=str(keys),
+                                   error=_inconsistent_error(entry))
             if entry["onion"] is None:
-                return emit_json(EXIT_NOT_READY, name=args.name, onion=None,
-                                 key_path=entry["key_path"], keys=str(keys),
-                                 error=_not_ready_error(keys, args.name))
+                return _fail(args, EXIT_NOT_READY, name=args.name, onion=None,
+                                   key_path=entry["key_path"], keys=str(keys),
+                                   error=_not_ready_error(keys, args.name))
             if args.json:
                 return emit_json(EXIT_OK, **entry)
             print(f"{entry['name']} {entry['onion']}")
@@ -733,17 +745,17 @@ def cmd_show(args) -> int:
         entries = [_fill_from_container(address_for(keys, n), container)
                    for n in service_names(keys)]
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
 
     if not keys.is_dir():
-        return emit_json(EXIT_USAGE, keys=str(keys),
-                         error=f"key directory {keys} does not exist")
+        return _fail(args, EXIT_USAGE, keys=str(keys),
+                           error=f"key directory {keys} does not exist")
     if not args.name and not entries:
         # Not listable (0751 by design) and no explicit name: say so clearly
         # rather than reporting an empty volume.
-        return emit_json(EXIT_USAGE, keys=str(keys),
-                         error=f"cannot enumerate services in {keys} (the key volume "
-                               "is 0751, traverse-only); pass --name <service>")
+        return _fail(args, EXIT_USAGE, keys=str(keys),
+                           error=f"cannot enumerate services in {keys} (the key volume "
+                                 "is 0751, traverse-only); pass --name <service>")
 
     inconsistent = [e for e in entries if e["source"] == "inconsistent"]
     if inconsistent:
@@ -1014,12 +1026,12 @@ def cmd_status(args) -> int:
     try:
         validate_container(container)
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
 
     info, err = _docker_inspect(container)
     if info is None:
-        return emit_json(EXIT_USAGE, container=container, running=False,
-                         ready=False, error=err)
+        return _fail(args, EXIT_USAGE, container=container, running=False,
+                           ready=False, error=err)
 
     state = info.get("State", {}) or {}
     running = bool(state.get("Running"))
@@ -1575,13 +1587,13 @@ def cmd_doctor(args) -> int:
     try:
         validate_container(container)
     except ValueError as exc:
-        return emit_json(EXIT_USAGE, error=str(exc))
+        return _fail(args, EXIT_USAGE, error=str(exc))
 
     info = None
     if not getattr(args, "keys_only", False):
         info, err = _docker_inspect(container)
         if info is None:
-            return emit_json(EXIT_USAGE, container=container, error=err)
+            return _fail(args, EXIT_USAGE, container=container, error=err)
     else:
         # In-container mode: no docker socket; verify on-disk key hygiene alone.
         checks = []
@@ -2589,10 +2601,15 @@ def cmd_vanity(args) -> int:
         doc["image"] = args.image
         sys.stdout.write(json.dumps(doc, sort_keys=True) + "\n")
         return proc.returncode
+    # The generator names its files as the container sees them (/keys/<name>/...);
+    # a person at the terminal needs the paths of the key directory on this host.
+    def host_paths(text: str) -> str:
+        return re.sub(r"(?<!\S)/keys(?=/|\s|$)", lambda _: str(keys), text)
+
     if out:
-        print(out)
+        print(host_paths(out))
     if proc.stderr.strip():
-        _eprint(proc.stderr.strip())
+        _eprint(host_paths(proc.stderr.strip()))
     return proc.returncode
 
 

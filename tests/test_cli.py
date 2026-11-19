@@ -1315,6 +1315,59 @@ def test_doctor_passes_when_torrc_is_complete(hf, tmp_path, capsys, monkeypatch)
     assert doc["ok"] is True
 
 
+def test_vanity_without_json_reports_host_paths(hf, monkeypatch, tmp_path, capsys):
+    """The generator names its files as the container sees them (/keys/...)."""
+    keys = tmp_path / "my keys"
+    keys.mkdir()
+    out = ("Found hfabc.onion\n"
+           "Wrote /keys/vt/hs_ed25519_secret_key (secret, mode 0600)\n"
+           "Back up /keys/vt - losing it loses the address permanently.\n"
+           "see /var/keys/x and /keys2/y untouched")
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 0, out, "error: /keys/vt already exists"))
+    rc = hf.main(["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(keys)])
+    cap = capsys.readouterr()
+    real = str(keys.resolve())
+    assert rc == 0
+    assert f"Wrote {real}/vt/hs_ed25519_secret_key (secret, mode 0600)" in cap.out
+    assert f"Back up {real}/vt - losing" in cap.out
+    assert "/var/keys/x and /keys2/y untouched" in cap.out
+    assert f"error: {real}/vt already exists" in cap.err
+    assert "{" not in cap.out
+
+
+@pytest.mark.parametrize("argv", [
+    ["show", "--name", "Bad Name"],
+    ["show", "--name", "myapp", "--keys", "NOKEYS"],
+    ["show", "--keys", "NOKEYS"],
+    ["status", "--container", "bad name"],
+    ["doctor", "--container", "bad name"],
+])
+def test_errors_are_a_plain_line_without_json_and_a_document_with_it(
+        hf, tmp_path, capsys, argv):
+    argv = [str(tmp_path / "missing") if a == "NOKEYS" else a for a in argv]
+    rc = hf.main(argv)
+    plain = capsys.readouterr()
+    assert rc != 0 and plain.out == ""
+    assert plain.err.startswith("error: ") and "{" not in plain.err
+    assert hf.main([*argv, "--json"]) == rc
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["ok"] is False and doc["error"] == plain.err.strip()[len("error: "):]
+
+
+def test_show_not_published_yet_is_a_plain_line_without_json(hf, tmp_path, capsys):
+    (tmp_path / "myapp").mkdir()
+    os.chmod(tmp_path / "myapp", 0)
+    try:
+        rc = hf.main(["show", "--name", "myapp", "--keys", str(tmp_path)])
+    finally:
+        os.chmod(tmp_path / "myapp", 0o700)
+    cap = capsys.readouterr()
+    assert rc == hf.EXIT_NOT_READY and cap.out == ""
+    assert cap.err.startswith("error: address not published yet")
+
+
 def test_every_option_of_every_command_has_help_text(hf):
     """`<command> --help` lists each option with a line saying what it does."""
     import argparse
