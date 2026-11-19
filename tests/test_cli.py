@@ -3201,6 +3201,27 @@ def test_unseal_keys_reports_a_volume_that_was_never_sealed(hf, tmp_path, capsys
     assert "nothing to do" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("rc, stderr, expect", [
+    (1, "", "too old"),
+    (2, "usage: hiddenforge [-h] ...", "3.0.0 or later"),
+    (125, "Unable to find image 'x:1' locally", "docker could not run"),
+])
+def test_unseal_keys_against_an_older_image_says_so(hf, tmp_path, capsys, monkeypatch,
+                                                    rc, stderr, expect):
+    """An image from before key encryption at rest has no such command, and the
+    host said "the image produced no JSON (rc=1)"."""
+    pp = tmp_path / "pp"
+    pp.write_text("correct horse battery staple\n")
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run",
+                        lambda cmd, **k: hf.subprocess.CompletedProcess(cmd, rc, "", stderr))
+    got = hf.main(["unseal-keys", "--keys", str(tmp_path), "--name", "myapp",
+                   "--passphrase-file", str(pp), "--image", "x:1"])
+    err = capsys.readouterr().err
+    assert got == hf.EXIT_FAIL and expect in err and "no JSON" not in err
+    assert err.startswith("error: ") and "x:1" in err
+
+
 def test_unseal_keys_refuses_a_key_path_the_engine_cannot_mount(hf, tmp_path, capsys,
                                                                monkeypatch):
     pp = tmp_path / "pp"

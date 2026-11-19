@@ -2759,8 +2759,18 @@ def cmd_client_auth(args) -> int:
         except json.JSONDecodeError:
             continue
     if doc is None:
-        return _fail(args, EXIT_FAIL, error=f"the image produced no JSON "
-                     f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
+        tail = proc.stderr.strip()[-400:]
+        if proc.returncode in (125, 126, 127):
+            # The engine itself failed (no such image, cannot start it): its words
+            # are the answer.
+            return _fail(args, EXIT_FAIL, error=f"{eng} could not run {args.image}: {tail}")
+        # The image ran and printed no answer. Key encryption at rest, and with it
+        # this command, arrived in 3.0.0; an older image has no such command.
+        return _fail(args, EXIT_FAIL, error=(
+            f"{args.image} does not answer unseal-keys; it is too old. Key encryption at "
+            "rest, and this command, need HiddenForge 3.0.0 or later: pull a newer image, "
+            "or pass --image with one"
+            + (f" (it said: {tail})" if tail else "")))
     doc["keys"] = str(keys)
     rc = int(doc.get("exit_code", proc.returncode))
     if args.json:
@@ -2845,8 +2855,18 @@ def cmd_unseal_keys(args) -> int:
         except json.JSONDecodeError:
             continue
     if doc is None:
-        return _fail(args, EXIT_FAIL, error=f"the image produced no JSON "
-                     f"(rc={proc.returncode}): {proc.stderr.strip()[-400:]}")
+        tail = proc.stderr.strip()[-400:]
+        if proc.returncode in (125, 126, 127):
+            # The engine itself failed (no such image, cannot start it): its words
+            # are the answer.
+            return _fail(args, EXIT_FAIL, error=f"{eng} could not run {args.image}: {tail}")
+        # The image ran and printed no answer. Key encryption at rest, and with it
+        # this command, arrived in 3.0.0; an older image has no such command.
+        return _fail(args, EXIT_FAIL, error=(
+            f"{args.image} does not answer unseal-keys; it is too old. Key encryption at "
+            "rest, and this command, need HiddenForge 3.0.0 or later: pull a newer image, "
+            "or pass --image with one"
+            + (f" (it said: {tail})" if tail else "")))
     doc["keys"] = str(keys)
     if args.json:
         sys.stdout.write(json.dumps(doc, sort_keys=True) + "\n")
