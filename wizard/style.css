@@ -54,13 +54,13 @@ input[type=text], input[type=number], select { width: 100%; padding: 11px 13px; 
   border: 1px solid var(--b2); border-radius: 4px; font: 14px var(--mono); transition: all 0.3s ease; min-height: 44px; }
 input:hover, select:hover { border-color: var(--b3); }
 input:focus, select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 1px var(--red-glow), 0 0 18px var(--red-glow); }
-/* A service row is three grid rows (label, input, message). Each field spans them with a
+/* A service row is four grid rows (label, input, hint, message). Each field spans them with a
  * subgrid, so every label shares one row and every input another: a label that wraps or
  * a message under one field moves the others down with it, and the remove button, which
  * sits in the input row and stretches to it, stays level with the inputs at any width,
  * font size or zoom. */
 .row { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr auto; column-gap: 10px; row-gap: 0; }
-.row > div { grid-row: span 3; display: grid; grid-template-rows: subgrid; }
+.row > div { grid-row: span 4; display: grid; grid-template-rows: subgrid; }
 .row .rm { grid-column: 5; grid-row: 2; align-self: stretch; }
 @supports not (grid-template-rows: subgrid) {
   /* No subgrid: the fields are plain blocks and the button clears one label line (its
@@ -71,6 +71,7 @@ input:focus, select:focus { outline: none; border-color: var(--red); box-shadow:
 }
 ::placeholder { color: var(--muted); opacity: 1; }
 input[aria-invalid=true] { border-color: var(--red-bold); }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.45; margin-top: 6px; }
 .fielderr { color: var(--red-bold); font: 12px/1.45 var(--mono); margin-top: 6px; }
 .card h2:focus { outline: none; }
 .opt { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--b2); border-radius: 6px;
@@ -98,6 +99,11 @@ pre { margin: 0; padding: 14px 16px; max-height: 300px; overflow: auto; backgrou
   font: 12px/1.55 var(--mono); white-space: pre; }
 .warnbox { border-left: 2px solid var(--red-bold); padding: 10px 14px; background: rgba(162, 30, 44, 0.08); color: #fff;
   font-size: 13px; margin: 14px 0; }
+.card h3 { margin: 18px 0 6px; font: 600 14px var(--mono); color: #fff; }
+ol.next { margin: 0 0 16px; padding-left: 22px; color: var(--text2); font-size: 13px; }
+ol.next li { margin: 6px 0; }
+code { font: 12px var(--mono); color: var(--text); background: #000; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--b2); }
+pre.cmd { max-height: none; white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
 .hidden { display: none; }
 footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-align: center; letter-spacing: 1px; }
 

@@ -61,22 +61,28 @@
     });
   }
 
-  function labelled(text, inp, errKey) {
-    var id = "f" + (++uid);
+  // label, input, then a plain line saying what the field is (hint), then the error if any.
+  function labelled(text, inp, errKey, hint) {
+    var id = "f" + (++uid), described = [];
     inp.id = id;
     var kids = [el("label", { for: id, text: text }), inp];
+    if (hint) {
+      kids.push(el("div", { class: "hint", id: id + "-hint", text: hint }));
+      described.push(id + "-hint");
+    }
     if (errKey && errors[errKey]) {
       var eid = id + "-err";
       inp.setAttribute("aria-invalid", "true");
-      inp.setAttribute("aria-describedby", eid);
+      described.push(eid);
       kids.push(el("div", { class: "fielderr", id: eid, text: errors[errKey] }));
     }
+    if (described.length) inp.setAttribute("aria-describedby", described.join(" "));
     return el("div", {}, kids);
   }
-  function field(label, key, type) {
+  function field(label, key, type, hint) {
     var inp = el("input", { type: type || "text", value: state[key], spellcheck: "false", autocomplete: "off",
       oninput: function () { state[key] = inp.value; } });
-    return labelled(label, inp);
+    return labelled(label, inp, null, hint);
   }
   function opt(type, name, checked, title, desc, onchange) {
     var inp = el("input", { type: type, name: name, onchange: onchange });
@@ -91,7 +97,7 @@
   function servicesStep() {
     var list = el("div");
     state.services.forEach(function (s, i) {
-      function inp(label, k, ph) {
+      function inp(label, k, ph, hint) {
         var key = i + "." + k;
         var x = el("input", { type: "text", value: s[k], placeholder: ph, spellcheck: "false", autocomplete: "off",
           "data-svc": i, "data-key": k,
@@ -99,18 +105,20 @@
             s[k] = x.value;
             if (errors[key]) {   // the message goes away as soon as the user edits the field
               delete errors[key];
-              x.removeAttribute("aria-invalid"); x.removeAttribute("aria-describedby");
+              x.removeAttribute("aria-invalid");
               var m = x.parentNode.querySelector(".fielderr");
               if (m) m.remove();
+              var h = x.parentNode.querySelector(".hint");
+              if (h) x.setAttribute("aria-describedby", h.id); else x.removeAttribute("aria-describedby");
             }
           } });
-        return labelled(label, x, key);
+        return labelled(label, x, key, hint);
       }
       list.appendChild(el("div", { class: "row" }, [
-        inp("service name", "name", "myapp"),
-        inp("onion port", "onion", "80"),
-        inp("backend host", "host", "e.g. web"),
-        inp("backend port", "port", "80"),
+        inp("service name", "name", "myapp", "Names this address and its key folder."),
+        inp("onion port", "onion", "80", "The port visitors use. Normally 80."),
+        inp("backend host", "host", "e.g. web", "Your app's service name in your compose file."),
+        inp("backend port", "port", "80", "The port your app listens on inside its container."),
         state.services.length > 1 ? el("button", { class: "act ghost rm", text: "remove",
           "aria-label": "remove service " + (i + 1) + (s.name.trim() ? " (" + s.name.trim() + ")" : ""),
           onclick: function () {
@@ -120,7 +128,7 @@
       ]));
     });
     return card("step 1", "What should the .onion serve?",
-      "Each service gets its own .onion address. The backend host is the service name from your compose file (for example web); it is reached on an internal network with no internet access.",
+      "Each service gets its own .onion address. A visitor connects to the onion port; Tor passes the traffic on to your app (the backend) over an internal network with no internet access. Your compose file is the compose.yml you already use to start your app.",
       [list, el("div", { class: "nav" }, [el("button", { class: "act ghost", text: "+ add a service",
         onclick: function () {
           state.services.push({ name: "", onion: "80", host: "", port: "80" });
@@ -130,24 +138,26 @@
 
   function engineStep() {
     function set(v) { return function () { state.runtime = v; }; }
-    return card("step 2", "Which engine runs it?", "Rootless Podman is the recommended runtime for high-risk deployments: container root is your own unprivileged user on the host.",
-      [opt("radio", "rt", state.runtime === "podman", "Podman (rootless)", "Recommended. A container escape lands in your user account, not root.", set("podman")),
-       opt("radio", "rt", state.runtime === "docker", "Docker", "Supported. Needs two more capabilities than rootless Podman.", set("docker"))]);
+    return card("step 2", "Which engine runs it?", "Pick the one you already use. Docker is selected because it is the usual one; Podman gives stronger isolation, which matters most for high-risk deployments.",
+      [opt("radio", "rt", state.runtime === "podman", "Podman (rootless)", "Containers run as your own user, not as root, so an escape from the container lands in your user account.", set("podman")),
+       opt("radio", "rt", state.runtime === "docker", "Docker", "The usual setup. The container starts as root for a moment and then gives that up, so it is allowed two more system privileges than under Podman.", set("docker"))]);
   }
 
   function hardeningStep() {
-    var ppWrap = el("div", { class: state.encryptKeys ? "" : "hidden" }, [field("passphrase file (on the host)", "passphraseFile"),
-      el("div", { class: "warnbox", text: "deploy.sh creates a random passphrase if this file does not exist. Back it up separately from the key directory: without it the address is lost for good. Kept on the same disk it only protects backups." })]);
-    return card("step 3", "How hard?", "Both are opt-in. The defaults are already hardened; these remove the last root process and keep the key encrypted on disk.",
-      [opt("checkbox", "nr", state.noRoot, "No-root mode", "The container runs as the tor user (100:101) with zero capabilities, even at start. deploy.sh hands the key directory to 100:101 once.", function (e) { state.noRoot = e.target.checked; }),
-       opt("checkbox", "ek", state.encryptKeys, "Encrypt the key at rest", "The onion key is stored only as an AES-256-GCM envelope (scrypt passphrase) and decrypted into RAM at each start.", function (e) { state.encryptKeys = e.target.checked; ppWrap.className = e.target.checked ? "" : "hidden"; }),
+    var ppWrap = el("div", { class: state.encryptKeys ? "" : "hidden" }, [field("passphrase file (on the host)", "passphraseFile", "text", "Where the passphrase is kept."),
+      el("div", { class: "warnbox", text: "The deploy script you get at the end creates a random passphrase in this file if it does not exist. Back it up separately from the key folder: without it the address is lost for good. Kept on the same disk, it only protects backups." })]);
+    return card("step 3", "Extra hardening (optional)", "Both are off by default, and the defaults are already hardened. Turn them on to go further.",
+      [opt("checkbox", "nr", state.noRoot, "No-root mode", "Nothing in the container ever runs as root, and it holds no special system privileges at all. The one cost: the key folder must be handed to the container's unprivileged user once, which takes sudo (or podman unshare).", function (e) { state.noRoot = e.target.checked; }),
+       opt("checkbox", "ek", state.encryptKeys, "Encrypt the key on disk", "The onion key is stored only in encrypted form, locked with a passphrase, and unlocked in memory each time the service starts. A copy of the disk or a backup is then useless without the passphrase.", function (e) { state.encryptKeys = e.target.checked; ppWrap.className = e.target.checked ? "" : "hidden"; }),
        ppWrap]);
   }
 
   function pathsStep() {
-    return card("step 4", "Where things live", "Paths are written into the compose fragment and deploy.sh exactly as typed, safely quoted.",
-      [field("key directory (host)", "keys"), field("container name", "container"), field("image", "image"),
-       field("output folder name (where you will save these files)", "out")]);
+    return card("step 4", "Where things live", "Names and paths are written into the generated files exactly as typed, safely quoted. The defaults are fine for most setups.",
+      [field("key folder (on this computer)", "keys", "text", "Where the onion key is kept. It IS your address: back it up, and never delete it by accident."),
+       field("container name", "container", "text", "What the Tor container is called in the compose file."),
+       field("image", "image", "text", "The HiddenForge image to run. Change it only to pin a specific version."),
+       field("output folder name", "out", "text", "The folder you will save these files in. It only appears in hiddenforge.json, whose start command runs cd into it; no other file changes.")]);
   }
 
   // Step 1 is checked when the user leaves it, with messages for a person. The rules and
@@ -208,8 +218,49 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
+  // What to do with the files, in order; a string is text, {c: "..."} is a command.
+  function list(items) {
+    return el("ol", { class: "next" }, items.map(function (parts) {
+      return el("li", {}, parts.map(function (p) {
+        return typeof p === "string" ? document.createTextNode(p) : el("code", { text: p.c });
+      }));
+    }));
+  }
+  function afterSteps() {
+    var keys = state.keys, name = state.services[0].name.trim();
+    return [el("h3", { text: "After you save the files" }), list([
+      ["Save all four files in one folder (the output folder from step 4)."],
+      ["Put your own compose.yml, the one that starts your app, in that same folder. HiddenForge does not write it."],
+      ["Your app must be on the ", { c: "tor-internal" }, " network and must not publish any ports: in compose.yml give its service ", { c: "networks: [tor-internal]" }, " and no ", { c: "ports:" }, " line."],
+      ["In that folder run ", { c: "chmod +x deploy.sh && ./deploy.sh" }, ". It prints your .onion address once Tor has published it, usually within a few minutes; the site opens in Tor Browser a little after that."],
+      ["Read the address again any time with ", { c: "hiddenforge show --keys " + R.shlexQuote(keys) + " --name " + name + " --json" }, ", run from that folder."],
+      ["Back up the key folder (", { c: keys }, "). It is your address: if it is lost, so is the address, for good."],
+      ["To remove everything later, see \"Uninstall\" below (it is also in README.txt)."]
+    ])];
+  }
+  // Commands as README.txt gives them, for the engine chosen in step 2.
+  function uninstallBox() {
+    var podman = state.runtime === "podman", keys = R.shlexQuote(state.keys);
+    return el("div", { class: "warnbox" }, [
+      el("h3", { text: "Uninstall" }),
+      el("div", { text: "From the folder holding the files, stop and remove the containers (the key folder stays):" }),
+      el("pre", { class: "cmd", text: (podman ? "podman-compose" : "docker compose") + " -f compose.yml -f compose.service.yml down" }),
+      el("div", { class: "err", text: "WARNING: deleting the key folder deletes your .onion address for ever. Nothing can bring it back. Back it up first (copy " + state.keys + " somewhere safe) if you may want it again." }),
+      el("div", { text: podman ?
+        "The keys belong to a subordinate uid of yours, not to you, so `podman unshare` (which enters the user namespace where you own them) deletes them:" :
+        "The keys belong to the container's tor user (uid 100), so deleting them takes sudo:" }),
+      el("pre", { class: "cmd", text: (podman ? "podman unshare rm -r " : "sudo rm -r ") + keys })]);
+  }
+  function trustBox() {
+    var v = R.VERSION;
+    return el("div", { class: "warnbox" }, [
+      el("div", { text: "Before trusting this page, check it is the released one: a tampered copy could write a different deploy.sh. In a clone of the repository (git clone https://sambent.dev/sam/HiddenForge.git), next to the page you saved, run:" }),
+      el("pre", { class: "cmd", text: "diff <(sha256sum < hiddenforge-wizard.html) <(git -C HiddenForge show v" + v + ":wizard/hiddenforge-wizard.html | sha256sum) && echo same" }),
+      el("div", { text: "signatures/ holds the signed image digest, not a hash of this page; the release tag is what the page is compared with." })]);
+  }
+
   function generateStep() {
-    var err = el("div", { class: "err" }), files = el("div", { class: "files" });
+    var err = el("div", { class: "err" }), files = el("div", { class: "files" }), after = [];
     try {
       var out = collect().files;
       var instant = reduceMotion;
@@ -223,10 +274,11 @@
         else setTimeout(function () { node.classList.add("visible"); }, 80 + i * 120);
         files.appendChild(node);
       });
-      err.className = "err ok"; err.textContent = "Generated. Save all four files in one folder. Put your own compose.yml, with your backend service in it, in that same folder: hiddenforge does not write it, and deploy.sh reads it from there. Then run ./deploy.sh (chmod +x it first).";
+      err.className = "err ok"; err.textContent = "Generated: four files, below.";
+      after = afterSteps();
     } catch (e) { err.textContent = "error: " + e.message; }
-    return card("step 5", "Your files", "Identical to what `hiddenforge setup` writes for the same answers.",
-      [err, files, el("div", { class: "warnbox", text: "Before trusting this page, check its SHA-256 against signatures/ in the signed release. A tampered copy could write a different deploy.sh." })]);
+    return card("step 5", "Your files", "The same files `hiddenforge setup` writes for the same answers, except the output_dir line of hiddenforge.json: an absolute path from the command, the folder name you typed here.",
+      [err].concat(after, [files, after.length ? uninstallBox() : null, trustBox()]));
   }
 
   function render(focusTarget) {
