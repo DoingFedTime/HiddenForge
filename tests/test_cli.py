@@ -1904,6 +1904,25 @@ def test_the_descriptor_and_next_steps_read_the_keys_setup_was_given(hf, tmp_pat
     assert doc2["ready_command"] == "hiddenforge status --json"
 
 
+@pytest.mark.parametrize("runtime, deleter", [
+    ("docker", "  sudo rm -r './my keys'\n"),
+    ("podman", "  podman unshare rm -r './my keys'\n"),
+])
+def test_readme_txt_says_how_to_uninstall(hf, tmp_path, capsys, runtime, deleter):
+    """Nothing told a user how to remove the stack, or why their own user cannot
+    delete the key directory (it belongs to the container's tor user or a subuid)."""
+    hf.main(["setup", "--backend", "web:80", "--runtime", runtime, "--keys", "./my keys",
+             "-o", str(tmp_path), "--json"])
+    capsys.readouterr()
+    text = (tmp_path / "README.txt").read_text()
+    tail = text.split("Uninstall\n---------\n", 1)[1]
+    compose = "podman-compose" if runtime == "podman" else "docker compose"
+    assert f"  {compose} -f compose.yml -f compose.service.yml down\n" in tail
+    assert "WARNING: deleting the key directory deletes your .onion address(es) for ever." in tail
+    assert "Back up ./my keys first" in tail
+    assert tail.endswith(deleter)
+
+
 def test_podman_deploy_sh_prints_the_command_that_reads_the_address(hf, tmp_path, capsys):
     hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", "podman",
              "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])

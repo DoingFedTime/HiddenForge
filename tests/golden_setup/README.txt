@@ -20,7 +20,7 @@ Where the addresses live
   ./tor-keys/<service>/hostname   <- Tor's own hostname file
   ./tor-keys/<service>.onion      <- world-readable copy written at startup
 
-Read one any time:
+Read one any time, from this folder:
   hiddenforge show --keys ./tor-keys --name <service> --json
 
 Services: blog
@@ -30,3 +30,13 @@ Losing it loses that address permanently.
 
 If a backend is recreated on a different IP, hiddenforge notices and restarts
 itself to follow it (this needs the restart policy the fragment sets).
+
+Uninstall
+---------
+From this folder, stop and remove the containers (the key directory stays):
+  docker compose -f compose.yml -f compose.service.yml down
+
+WARNING: deleting the key directory deletes your .onion address(es) for ever.
+Nothing can bring one back. Back up ./tor-keys first if you may want it again.
+The keys belong to the container's tor user (uid 100), so deleting them needs sudo:
+  sudo rm -r ./tor-keys

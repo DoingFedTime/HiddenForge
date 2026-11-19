@@ -1515,6 +1515,11 @@ fn render_readme(services: &Services, o: &SetupOpts) -> String {
         "docker compose"
     };
     let keys_q = shlex_quote(o.keys);
+    let delete_keys = if o.runtime == "podman" {
+        format!("The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n(which enters the user namespace where you own them) deletes them:\n  podman unshare rm -r {keys_q}")
+    } else {
+        format!("The keys belong to the container's tor user (uid 100), so deleting them needs sudo:\n  sudo rm -r {keys_q}")
+    };
     let (image, keys) = (o.image, o.keys);
     format!(
         "hiddenforge, your setup
@@ -1539,7 +1544,7 @@ Where the addresses live
   {keys}/<service>/hostname   <- Tor's own hostname file
   {keys}/<service>.onion      <- world-readable copy written at startup
 
-Read one any time:
+Read one any time, from this folder:
   hiddenforge show --keys {keys_q} --name <service> --json
 
 Services: {names}
@@ -1549,6 +1554,15 @@ Losing it loses that address permanently.
 
 If a backend is recreated on a different IP, hiddenforge notices and restarts
 itself to follow it (this needs the restart policy the fragment sets).
+
+Uninstall
+---------
+From this folder, stop and remove the containers (the key directory stays):
+  {compose_cmd} -f compose.yml -f compose.service.yml down
+
+WARNING: deleting the key directory deletes your .onion address(es) for ever.
+Nothing can bring one back. Back up {keys} first if you may want it again.
+{delete_keys}
 "
     )
 }

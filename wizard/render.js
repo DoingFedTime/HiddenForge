@@ -328,6 +328,10 @@
     var block = svc.map(function (s) { return "  " + s[0] + ": " + envVar(s[0]) + '="' + s[1].join(",") + '"'; }).join("\n");
     var names = svc.map(function (s) { return s[0]; }).join(", ");
     var composeCmd = o.runtime === "podman" ? "podman-compose" : "docker compose";
+    var deleteKeys = o.runtime === "podman" ?
+      "The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n" +
+      "(which enters the user namespace where you own them) deletes them:\n  podman unshare rm -r " + shlexQuote(o.keys) :
+      "The keys belong to the container's tor user (uid 100), so deleting them needs sudo:\n  sudo rm -r " + shlexQuote(o.keys);
     return "hiddenforge, your setup\n=========================\n\nServices:\n" + block + "\n" +
       "Image:     " + o.image + "\nKeys:      " + o.keys + "\n\n" +
       "How to bring it up\n------------------\n" +
@@ -337,12 +341,18 @@
       "Where the addresses live\n------------------------\n" +
       "  " + o.keys + "/<service>/hostname   <- Tor's own hostname file\n" +
       "  " + o.keys + "/<service>.onion      <- world-readable copy written at startup\n\n" +
-      "Read one any time:\n  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
+      "Read one any time, from this folder:\n  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
       "Services: " + names + "\n\n" +
       "BACK UP THE ENTIRE " + o.keys + " DIRECTORY. A key IS a .onion address.\n" +
       "Losing it loses that address permanently.\n\n" +
       "If a backend is recreated on a different IP, hiddenforge notices and restarts\n" +
-      "itself to follow it (this needs the restart policy the fragment sets).\n";
+      "itself to follow it (this needs the restart policy the fragment sets).\n\n" +
+      "Uninstall\n---------\n" +
+      "From this folder, stop and remove the containers (the key directory stays):\n" +
+      "  " + composeCmd + " -f compose.yml -f compose.service.yml down\n\n" +
+      "WARNING: deleting the key directory deletes your .onion address(es) for ever.\n" +
+      "Nothing can bring one back. Back up " + o.keys + " first if you may want it again.\n" +
+      deleteKeys + "\n";
   }
 
   function renderDescriptor(services, o) {

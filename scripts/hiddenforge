@@ -2323,6 +2323,13 @@ def render_readme_txt(services: dict[str, list[str]], image: str, keys_dir: str,
     # Every value inside a COMMAND line is shell-quoted: an operator copies these
     # lines into a terminal. The prose lines show the value as typed.
     keys_q = shlex.quote(keys_dir)
+    if runtime == "podman":
+        delete_keys = ("The keys belong to a subordinate uid of yours, not to you, so `podman unshare`\n"
+                       "(which enters the user namespace where you own them) deletes them:\n"
+                       f"  podman unshare rm -r {keys_q}")
+    else:
+        delete_keys = ("The keys belong to the container's tor user (uid 100), so deleting them needs "
+                       f"sudo:\n  sudo rm -r {keys_q}")
     return f"""hiddenforge, your setup
 =========================
 
@@ -2345,7 +2352,7 @@ Where the addresses live
   {keys_dir}/<service>/hostname   <- Tor's own hostname file
   {keys_dir}/<service>.onion      <- world-readable copy written at startup
 
-Read one any time:
+Read one any time, from this folder:
   hiddenforge show --keys {keys_q} --name <service> --json
 
 Services: {names}
@@ -2355,6 +2362,15 @@ Losing it loses that address permanently.
 
 If a backend is recreated on a different IP, hiddenforge notices and restarts
 itself to follow it (this needs the restart policy the fragment sets).
+
+Uninstall
+---------
+From this folder, stop and remove the containers (the key directory stays):
+  {compose_cmd} -f compose.yml -f compose.service.yml down
+
+WARNING: deleting the key directory deletes your .onion address(es) for ever.
+Nothing can bring one back. Back up {keys_dir} first if you may want it again.
+{delete_keys}
 """
 
 
