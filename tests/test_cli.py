@@ -1480,6 +1480,30 @@ def test_vanity_asks_the_generator_for_json_only_when_the_user_did(hf, monkeypat
     assert "--json" not in seen[0] and "--json" in seen[1]
 
 
+@pytest.mark.parametrize("as_json", [False, True])
+def test_vanity_in_a_key_directory_it_cannot_create_is_a_plain_error(
+        hf, monkeypatch, tmp_path, capsys, as_json):
+    """`--keys <a path under a file>` raised NotADirectoryError out of mkdir and
+    printed a traceback; restore turns the same failure into an error line."""
+    seen = []
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: seen.append(cmd))
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    argv = ["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(blocker / "keys")]
+    rc = hf.main(argv + (["--json"] if as_json else []))
+    cap = capsys.readouterr()
+    assert rc == hf.EXIT_FAIL and not seen
+    if as_json:
+        doc = json.loads(cap.out)
+        assert doc["ok"] is False and doc["exit_code"] == hf.EXIT_FAIL
+        assert "cannot create the key directory" in doc["error"]
+    else:
+        assert cap.out == ""
+        assert cap.err.startswith("error: cannot create the key directory ")
+        assert "Traceback" not in cap.err and cap.err.count("\n") == 1
+
+
 def test_vanity_bench_creates_no_key_directory_and_mounts_none(hf, monkeypatch, tmp_path,
                                                               capsys):
     seen = []

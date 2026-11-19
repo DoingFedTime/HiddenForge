@@ -2933,7 +2933,12 @@ def cmd_vanity(args) -> int:
             return _fail(args, EXIT_USAGE, error=str(exc))
         if (err := _unmountable(keys)) is not None:
             return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
-        keys.mkdir(parents=True, exist_ok=True)
+        try:
+            keys.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return _fail(args, EXIT_FAIL, keys=str(keys),
+                         error=f"cannot create the key directory {keys}: "
+                               f"{exc.strerror or exc}")
         existed = target.exists() or target.is_symlink()
         if existed and not args.force:
             return _fail(args, EXIT_USAGE, name=args.name, key_dir=str(target),
