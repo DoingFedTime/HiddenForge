@@ -39,7 +39,7 @@ def closed_keys(tmp_path):
 
 
 def _doctor(hf, monkeypatch, capsys, keys, in_container, torrc_services=("app",),
-            health=None, config_user=""):
+            health=None, config_user="", mounts=None, pass_keys=True, engine="docker"):
     info = {"HostConfig": {"CapDrop": ["ALL"],
                            "CapAdd": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"],
                            "SecurityOpt": ["no-new-privileges:true"],
@@ -50,6 +50,8 @@ def _doctor(hf, monkeypatch, capsys, keys, in_container, torrc_services=("app",)
             "Config": {"User": config_user}}
     if health:
         info["State"]["Health"] = {"Status": health}
+    if mounts is not None:
+        info["Mounts"] = mounts
     asked = []
 
     def exec_json(container, argv):
@@ -58,7 +60,7 @@ def _doctor(hf, monkeypatch, capsys, keys, in_container, torrc_services=("app",)
 
     monkeypatch.setattr(hf, "_docker_inspect", lambda c: (info, None))
     monkeypatch.setattr(hf, "_resolve_container", lambda c: "cid")
-    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf, "_engine", lambda: engine)
     monkeypatch.setattr(hf, "_is_rootless", lambda: False)
     monkeypatch.setattr(hf, "_docker_exec_json", exec_json)
     monkeypatch.setattr(hf, "_inspect", lambda c: {
@@ -71,7 +73,8 @@ def _doctor(hf, monkeypatch, capsys, keys, in_container, torrc_services=("app",)
                                   for n in torrc_services)})
     monkeypatch.setattr(hf, "_run", lambda cmd, **kw: subprocess.CompletedProcess(
         cmd, 1, "", ""))
-    rc = hf.main(["doctor", "--container", "tor", "--keys", str(keys), "--json"])
+    rc = hf.main(["doctor", "--container", "tor", *(["--keys", str(keys)] if pass_keys else []),
+                  "--json"])
     doc = json.loads(capsys.readouterr().out)
     return rc, doc, {c["check"]: c for c in doc["checks"]}, asked
 
@@ -348,3 +351,32 @@ def test_a_starting_container_is_a_warning_and_a_healthy_one_passes(hf, monkeypa
     _rc, _doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner(),
                                    health="healthy")
     assert checks["the container is healthy"]["ok"] is True
+
+
+def test_doctor_reads_the_keys_the_container_mounts_when_no_keys_were_given(
+        hf, monkeypatch, capsys, closed_keys, tmp_path):
+    """After the "several stacks" error says to pass --container, the user is in some
+    other folder: doctor failed for a ./tor-keys that was never this container's."""
+    monkeypatch.chdir(tmp_path.parent)  # no ./tor-keys here; closed_keys is tmp_path/tor-keys
+    mounts = [{"Destination": "/var/lib/tor/hidden_service", "Source": str(closed_keys)}]
+    rc, doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, _inner(),
+                                 mounts=mounts, pass_keys=False)
+    assert "key directory exists" not in doc["failures"], doc["failures"]
+    assert checks["secret key app is 0600 (checked in container)"]["ok"] is True
+    assert rc == 0
+
+
+def test_doctor_says_to_pass_keys_when_it_cannot_find_the_directory(
+        hf, monkeypatch, capsys, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    rc, doc, checks, _ = _doctor(hf, monkeypatch, capsys, tmp_path / "nowhere", _inner(),
+                                 mounts=[], pass_keys=False)
+    assert rc == hf.EXIT_FAIL and "key directory exists" in doc["failures"]
+    assert "pass --keys" in checks["key directory exists"]["detail"]
+
+
+def test_the_advice_names_the_engine_in_use(hf, monkeypatch, capsys, closed_keys):
+    os.chmod(closed_keys / "app", 0o000)
+    _rc, _doc, checks, _ = _doctor(hf, monkeypatch, capsys, closed_keys, None,
+                                   engine="podman")
+    assert "podman exec" in checks["key modes for app"]["detail"]

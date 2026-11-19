@@ -1128,6 +1128,35 @@ def _inspect(container: str | None) -> dict:
     return _docker_exec_json(container, [HF_IN_IMAGE, "inspect", "--json"]) or {}
 
 
+KEYS_MOUNT_DEST = "/var/lib/tor/hidden_service"
+
+
+def _keys_of_container(args, info: dict) -> Path:
+    """The key directory a command should read for this container.
+
+    --keys when the user gave one. Without it, the host side of the container's own
+    mount of the keys: the default ./tor-keys is only right from inside the stack's
+    folder, and after the ambiguity error says to pass --container, the user is
+    usually somewhere else and the command failed for a missing directory that was
+    never the one in question.
+    """
+    keys = Path(args.keys)
+    if args.keys != str(_default_keys()):
+        return keys
+    for m in info.get("Mounts") or []:
+        if not isinstance(m, dict) or m.get("Destination") != KEYS_MOUNT_DEST:
+            continue
+        src = m.get("Source")
+        if isinstance(src, str) and src and Path(src).is_dir():
+            if os.path.realpath(src) != os.path.realpath(keys):
+                if not args.json:
+                    _eprint(f"note: key directory is {shlex.quote(src)}, the folder this "
+                            "container mounts (pass --keys to read another)")
+                return Path(src)
+            break
+    return keys
+
+
 def cmd_status(args) -> int:
     container = args.container
     try:
@@ -1167,7 +1196,7 @@ def cmd_status(args) -> int:
     # Addresses: prefer the host key volume; fall back to the in-container
     # healthcheck's list (it reads service names from the torrc, so it works even
     # when the 0751 key volume cannot be listed from the host).
-    keys = Path(args.keys)
+    keys = _keys_of_container(args, info)
     entries = ([address_for(keys, n) for n in service_names(keys)]
                if keys.is_dir() else [])
     addresses = [{"name": e["name"], "onion": e["onion"]} for e in entries]
@@ -1376,7 +1405,9 @@ def _append_key_checks(checks: list[dict], keys: Path) -> list[str]:
     """
     closed: list[str] = []
     if not keys.is_dir():
-        checks.append(_check(False, "key directory exists", f"{keys} not found"))
+        checks.append(_check(False, "key directory exists",
+                             f"{keys} not found; pass --keys with the folder your compose "
+                             "file mounts as the keys"))
         return closed
     dirmode = stat.S_IMODE(os.lstat(keys).st_mode)
     # 0751 (traverse, not list) is the intended mode: execute is required so the
@@ -1389,7 +1420,8 @@ def _append_key_checks(checks: list[dict], keys: Path) -> list[str]:
     if not names and keys.is_dir():
         checks.append(_check(True, "service key directories checked",
                              "key volume is not listable (0751 by design); run "
-                             "`docker exec <container> hiddenforge doctor --keys-only` "
+                             f"`{_engine() or 'docker'} exec <container> hiddenforge doctor "
+                             "--keys-only` "
                              "to verify service dir/file modes", severity="warn"))
     for name in names:
         d = keys / name
@@ -1466,7 +1498,7 @@ def _append_in_container_key_checks(checks: list[dict], container: str | None,
         checks.extend(_check(
             False, f"key modes for {name}",
             "the service directory belongs to the container's tor user and the "
-            "container could not be asked; run `docker exec <container> "
+            f"container could not be asked; run `{_engine() or 'docker'} exec <container> "
             "hiddenforge doctor --keys-only`", severity="warn") for name in closed)
         return
     covered: set[str] = set()
@@ -1918,11 +1950,12 @@ def cmd_doctor(args) -> int:
             f"the engine's health status is {health!r}"
             + ("; run `hiddenforge status` to see why" if health == "unhealthy" else ""),
             severity="warn" if health == "starting" else "fail"))
-    _append_keys_traversable_check(checks, Path(args.keys), no_root)
+    keys = _keys_of_container(args, info)
+    _append_keys_traversable_check(checks, keys, no_root)
 
     # On-disk key hygiene: from the host where it can see, from inside the
     # container for the service directories only the tor user may enter.
-    closed = _append_key_checks(checks, Path(args.keys))
+    closed = _append_key_checks(checks, keys)
     if closed:
         configured = None
         if torrc is not None:
