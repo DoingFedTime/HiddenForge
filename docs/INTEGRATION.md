@@ -11,32 +11,47 @@ This document is the integration contract. Every command here is tested
 
 ---
 
-## 1. The minimal merge (3 commands)
+## 1. The minimal merge
 
 ```bash
-# 1. Emit a compose fragment next to your compose file.
+# 1. Emit a compose fragment. It writes four files into ./deploy.
 hiddenforge setup --backend web:80 --name myapp --out ./deploy
 #    (--backend is YOUR service name and port; --name is the service/dir name)
 
-# 2. Merge it and start. Do not edit the fragment.
-docker compose -f compose.yml -f ./deploy/compose.service.yml up -d
+# 2. Save your own compose.yml, with your backend service in it, in ./deploy,
+#    next to compose.service.yml. hiddenforge does not write it.
 
-# 3. Read the address once it is ready.
+# 3. Merge it and start, from that folder. Do not edit the fragment.
+cd ./deploy && docker compose -f compose.yml -f compose.service.yml up -d
+
+# 4. Read the address once it is ready (still in ./deploy: ./tor-keys is the
+#    folder the compose file mounts, relative to it).
 hiddenforge show --keys ./tor-keys --name myapp --json
 ```
 
-The generated `./deploy/deploy.sh` runs from its own folder and reads your own
-`compose.yml` (with your backend service) from there, not from the directory you
-ran `setup` in.
+The generated `./deploy/deploy.sh` does step 3 and waits for the address. It runs
+from its own folder and reads your own `compose.yml` from there, not from the
+directory you ran `setup` in. Every command setup prints, and the `merge` command
+in `hiddenforge.json`, assumes that same layout: `compose.yml` and
+`compose.service.yml` in the output folder.
 
 `setup` writes four files and edits none of yours:
 
 | File | What it is |
 |---|---|
 | `compose.service.yml` | the merge fragment: `tor` service, both networks, key volume, caps, hardening, env, healthcheck (Docker only -- see below) |
-| `deploy.sh` | the same three steps as a script |
+| `deploy.sh` | step 3 and the wait for the address, as a script |
 | `README.txt` | human summary of what was generated |
 | `hiddenforge.json` | machine descriptor (name, env var, merge command, address command) |
+
+In `hiddenforge.json`, `merge` and `bare_command` (the same string) are the command
+that starts the stack: a shell command that first `cd`s into the output folder,
+where your `compose.yml` sits beside `compose.service.yml`, then runs
+`docker compose -f compose.yml -f compose.service.yml up -d` (`podman-compose` for
+`--runtime podman`). It works from any current directory. Before 3.0.2 it named
+`compose.yml` in the current directory and the fragment by its path; the fields and
+`contract_version` 1 are unchanged, only the value now matches the layout above.
+`output_dir` is the folder's absolute path.
 
 Your app **must**:
 - join the `tor-internal` network (`networks: [tor-internal]`),
@@ -466,8 +481,9 @@ privilege). Paths it prints, such as the `merge` command, are the container's
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
+cd ./deploy          # your compose.yml is here, next to compose.service.yml
 mkdir -p ./tor-keys
-docker compose -f compose.yml -f ./deploy/compose.service.yml up -d
+docker compose -f compose.yml -f compose.service.yml up -d
 until [ "$(hiddenforge status --container tor --keys ./tor-keys --json \
           | python3 -c 'import json,sys;print(json.load(sys.stdin)["ready"])')" = "True" ]; do
   sleep 5

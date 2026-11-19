@@ -302,7 +302,9 @@
   function renderDescriptor(services, o) {
     var svc = sortedServices(services);
     var composeCmd = o.runtime === "podman" ? "podman-compose" : "docker compose";
-    var merge = composeCmd + " -f compose.yml -f " + shlexQuote(o.out + "/compose.service.yml") + " up -d";
+    // The user's compose.yml sits in the output folder beside the fragment, so the command
+    // starts there and works from any current directory.
+    var merge = "cd " + shlexQuote(o.out) + " && " + composeCmd + " -f compose.yml -f compose.service.yml up -d";
     var list = svc.map(function (s) {
       return {
         name: s[0], env_var: envVar(s[0]), env_value: s[1].join(","),

@@ -88,19 +88,22 @@ You do not have to edit a compose file by hand or build `mkp224o` yourself. The
 **inside the image**.
 
 ```bash
-# 1. Emit a ready-to-merge fragment (does not touch your files)
+# 1. Emit a ready-to-merge fragment (writes four files into ./deploy)
 hiddenforge setup --backend web:80 --name myapp --out ./deploy
 
-# 2. Merge and start: your app needs no ports and no Tor code
-docker compose -f compose.yml -f ./deploy/compose.service.yml up -d
+# 2. Save your own compose.yml, with your backend service, in ./deploy
+#    (hiddenforge does not write it), then merge and start from that folder:
+#    your app needs no ports and no Tor code
+cd ./deploy && docker compose -f compose.yml -f compose.service.yml up -d
 
-# 3. Read the .onion (also written to ./tor-keys/myapp.onion)
+# 3. Read the .onion (also written to ./tor-keys/myapp.onion, in ./deploy)
 hiddenforge show --keys ./tor-keys --name myapp --json
 ```
 
 The generated `./deploy/deploy.sh` does steps 2 and 3 in one go. It runs from its
-own folder and reads your own `compose.yml`, with your backend service, from
-there: save that file in `./deploy` first.
+own folder and reads your own `compose.yml` from there, so every command
+`setup` prints, and the `merge` command in `hiddenforge.json`, starts in that
+folder.
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
 or later, standard library only, nothing to `pip install`. Install it where

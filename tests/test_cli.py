@@ -2806,8 +2806,58 @@ def test_the_descriptor_merge_command_quotes_the_output_path(hf, tmp_path, capsy
     doc = json.loads(capsys.readouterr().out)
     for field in ("merge", "bare_command"):
         words = shlex.split(doc[field])
-        assert f"{out}/compose.service.yml" in words, field
+        assert words[:3] == ["cd", str(out), "&&"], field
         assert "touch" not in words, field
+
+
+@pytest.mark.parametrize("runtime, tool", [("docker", ["docker", "compose"]),
+                                           ("podman", ["podman-compose"])])
+def test_the_descriptor_merge_command_runs_where_the_folder_layout_says(
+        hf, tmp_path, capsys, monkeypatch, runtime, tool):
+    """compose.yml belongs in the output folder, beside compose.service.yml, and the
+    commands run from there. The descriptor's command must do exactly that: from a
+    different directory it starts in the output folder and names both files there."""
+    out = tmp_path / "my deploy"
+    assert hf.main(["setup", "--backend", "web:80", "-o", str(out), "--runtime", runtime,
+                    "--non-interactive", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    (out / "compose.yml").write_text("services: {}\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    record = tmp_path / "record"
+    for name in {tool[0]}:
+        stub = bindir / name
+        stub.write_text('#!/bin/sh\n{ pwd; printf "%s\\n" "$@"; } > "$RECORD"\n')
+        stub.chmod(0o755)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    for field in ("merge", "bare_command"):
+        record.unlink(missing_ok=True)
+        proc = subprocess.run(["sh", "-c", doc[field]], cwd=elsewhere, capture_output=True,
+                              text=True, env={"PATH": f"{bindir}:/usr/bin:/bin",
+                                              "RECORD": str(record)})
+        assert proc.returncode == 0, proc.stderr
+        cwd, *argv = record.read_text().splitlines()
+        assert Path(cwd).resolve() == out.resolve(), field
+        assert argv == [*tool[1:], "-f", "compose.yml", "-f", "compose.service.yml",
+                        "up", "-d"], field
+        assert (Path(cwd) / "compose.yml").is_file()
+        assert (Path(cwd) / "compose.service.yml").is_file()
+
+
+def test_setup_machine_and_human_commands_are_the_same_command(hf, tmp_path, capsys):
+    """The descriptor's command, the line `setup` prints under "or:", and the one in
+    README.txt are one command."""
+    out = tmp_path / "deploy"
+    assert hf.main(["setup", "--backend", "web:80", "-o", str(out), "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    out2 = tmp_path / "deploy2"
+    assert hf.main(["setup", "--backend", "web:80", "-o", str(out2)]) == 0
+    human = capsys.readouterr().out
+    line = next(ln for ln in human.splitlines() if ln.strip().startswith("(or:"))
+    assert line.strip() == f"(or: {doc['merge'].replace(str(out), str(out2))})"
+    readme = (out / "README.txt").read_text()
+    assert "docker compose -f compose.yml -f compose.service.yml up -d" in readme
 
 
 def test_vanity_refuses_a_key_path_the_engine_cannot_mount(hf, tmp_path, capsys,

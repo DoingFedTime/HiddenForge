@@ -1640,9 +1640,11 @@ fn cmd_setup(a: &Args) -> i32 {
         } else {
             "docker compose"
         };
+        // The user's compose.yml sits in the output folder beside the fragment, so the
+        // command starts there and works from any current directory.
         let merge = format!(
-            "{compose_cmd} -f compose.yml -f {} up -d",
-            shlex_quote(&format!("{out}/compose.service.yml"))
+            "cd {} && {compose_cmd} -f compose.yml -f compose.service.yml up -d",
+            shlex_quote(&out)
         );
         let svc = sorted(&services);
         let svc_list: Vec<Json> = svc

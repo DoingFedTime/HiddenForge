@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RWd07v8t5pmkyabFmJ3pTqEyIzJRicmgG9wc3BFdOB4='; style-src 'sha256-yYAN7swX/xw7Bo2A3kCz36fGhUHHBzwuKlOb2CjddK8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rQYShFtoLzpa2YFK1wIImvop0vmmrB6tH1Kx8yf+1IM='; style-src 'sha256-yYAN7swX/xw7Bo2A3kCz36fGhUHHBzwuKlOb2CjddK8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -427,7 +427,9 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
   function renderDescriptor(services, o) {
     var svc = sortedServices(services);
     var composeCmd = o.runtime === "podman" ? "podman-compose" : "docker compose";
-    var merge = composeCmd + " -f compose.yml -f " + shlexQuote(o.out + "/compose.service.yml") + " up -d";
+    // The user's compose.yml sits in the output folder beside the fragment, so the command
+    // starts there and works from any current directory.
+    var merge = "cd " + shlexQuote(o.out) + " && " + composeCmd + " -f compose.yml -f compose.service.yml up -d";
     var list = svc.map(function (s) {
       return {
         name: s[0], env_var: envVar(s[0]), env_value: s[1].join(","),

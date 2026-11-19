@@ -2373,9 +2373,12 @@ def cmd_setup(args) -> int:
         compose_cmd = "podman-compose" if runtime == "podman" else "docker compose"
         # `merge`/`bare_command` are commands, and docs/INTEGRATION.md offers the
         # descriptor to programs: quote the path so a consumer that hands the
-        # string to a shell runs what it says. Same reason as deploy.sh.
-        fragment_q = shlex.quote(f"{out}/compose.service.yml")
-        merge_cmd = f"{compose_cmd} -f compose.yml -f {fragment_q} up -d"
+        # string to a shell runs what it says. Same reason as deploy.sh. The user's
+        # own compose.yml sits in the output folder beside the fragment (deploy.sh
+        # and README.txt read it from there), so the command starts in that folder
+        # and works from any current directory.
+        up_cmd = f"{compose_cmd} -f compose.yml -f compose.service.yml up -d"
+        merge_cmd = f"cd {shlex.quote(str(out))} && {up_cmd}"
         svc_list = [
             {
                 "name": n,
@@ -2439,7 +2442,7 @@ def cmd_setup(args) -> int:
                        f"{where} next to these files. hiddenforge does not write it.")
         _narrate(args, "  2. Put each backend on the `tor-internal` network, with no ports.")
         _narrate(args, f"  3. {cd}./deploy.sh")
-        _narrate(args, f"     (or: {cd}{compose_cmd} -f compose.yml -f compose.service.yml up -d)")
+        _narrate(args, f"     (or: {cd}{up_cmd})")
         for n in sorted(services):
             _narrate(args, f"  4. hiddenforge show --json --name {n}")
         return EXIT_OK
