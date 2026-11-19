@@ -3852,18 +3852,26 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(required=True, dest="command")
 
     sp = sub.add_parser("setup", help="emit a compose fragment + deploy script")
-    sp.add_argument("-o", "--out", default="./hiddenforge-deploy")
-    sp.add_argument("--name", default=DEFAULT_NAME)
+    sp.add_argument("-o", "--out", default="./hiddenforge-deploy",
+                    help="folder the generated files are written to (default ./hiddenforge-deploy)")
+    sp.add_argument("--name", default=DEFAULT_NAME,
+                    help="service name for --backend; it names the key directory (default myapp)")
     sp.add_argument("--backend", default=None, help="backend service:port (e.g. web:80)")
-    sp.add_argument("--onion-port", type=int, default=80)
+    sp.add_argument("--onion-port", type=int, default=80,
+                    help="port the .onion listens on, for --backend (default 80)")
     sp.add_argument("--service", action="append", default=None,
                     help="name:onionport:host:port (repeatable; multi-service)")
     sp.add_argument("--services", default=None,
                     help="name:onionport:host:port[,...] (full form, may be multi-service)")
-    sp.add_argument("--image", default=DEFAULT_IMAGE)
-    sp.add_argument("--keys", default=DEFAULT_KEYS)
-    sp.add_argument("--container", default=DEFAULT_CONTAINER)
-    sp.add_argument("--runtime", choices=["docker", "podman"], default="docker")
+    sp.add_argument("--image", default=DEFAULT_IMAGE,
+                    help="image the generated compose file runs (default: the published "
+                         ":latest)")
+    sp.add_argument("--keys", default=DEFAULT_KEYS,
+                    help="host key directory the compose file mounts (default ./tor-keys)")
+    sp.add_argument("--container", default=DEFAULT_CONTAINER,
+                    help="name of the tor service in the generated compose file (default tor)")
+    sp.add_argument("--runtime", choices=["docker", "podman"], default="docker",
+                    help="engine the files are written for: docker (default) or podman")
     sp.add_argument("--no-root", action="store_true",
                     help="run the container as the tor user (100:101) with no capabilities "
                          "at all; deploy.sh hands the key directory to 100:101 once")
@@ -3874,7 +3882,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --encrypt-keys: the passphrase file (default ./key-passphrase.txt)")
     sp.add_argument("--force", action="store_true",
                     help="overwrite setup's own output files if they already exist")
-    sp.add_argument("--non-interactive", action="store_true")
+    sp.add_argument("--non-interactive", action="store_true",
+                    help="never prompt; fail if --backend or --service is missing")
     _add_json(sp)
     sp.set_defaults(func=cmd_setup)
 
@@ -3887,8 +3896,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_version)
 
     sp = sub.add_parser("show", help="print the .onion address(es)")
-    sp.add_argument("--keys", default=str(_default_keys()))
-    sp.add_argument("--name", default=None)
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+    sp.add_argument("--name", default=None,
+                    help="show only this service (default: every service in the key directory)")
     sp.add_argument("--container", default=None,
                     help="ask this container (as the tor user) for an address the "
                          "host cannot read, e.g. under rootless Podman")
@@ -3896,73 +3907,104 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_show)
 
     sp = sub.add_parser("status", help="container/Tor/hidden-service readiness")
-    sp.add_argument("--container", default=DEFAULT_CONTAINER)
-    sp.add_argument("--keys", default=str(_default_keys()))
+    sp.add_argument("--container", default=DEFAULT_CONTAINER,
+                    help="container name or compose service to inspect (default tor)")
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
     _add_json(sp)
     sp.set_defaults(func=cmd_status)
 
     sp = sub.add_parser("doctor", help="verify hardening of the running container")
-    sp.add_argument("--container", default=DEFAULT_CONTAINER)
-    sp.add_argument("--keys", default=str(_default_keys()))
+    sp.add_argument("--container", default=DEFAULT_CONTAINER,
+                    help="container name or compose service to check (default tor)")
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
     sp.add_argument("--keys-only", action="store_true",
                     help="skip docker inspect; check on-disk key hygiene only")
     _add_json(sp)
     sp.set_defaults(func=cmd_doctor)
 
     sp = sub.add_parser("vanity", help="brute-force a vanity .onion prefix")
-    sp.add_argument("--prefix", required=True)
-    sp.add_argument("--name", default=DEFAULT_NAME)
-    sp.add_argument("--keys", default=str(_default_keys()))
-    sp.add_argument("--threads", type=int, default=0)
-    sp.add_argument("--bench", action="store_true")
-    sp.add_argument("--seconds", type=int, default=5)
-    sp.add_argument("--force", action="store_true")
-    sp.add_argument("--image", default=DEFAULT_IMAGE)
+    sp.add_argument("--prefix", required=True,
+                    help="wanted start of the address: base32 letters a-z and 2-7, up to 12")
+    sp.add_argument("--name", default=DEFAULT_NAME,
+                    help="service name the key is written under (default myapp)")
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+    sp.add_argument("--threads", type=int, default=0,
+                    help="CPU threads to use (default: all)")
+    sp.add_argument("--bench", action="store_true",
+                    help="measure the search speed and estimate times; make no key")
+    sp.add_argument("--seconds", type=int, default=5,
+                    help="how long --bench runs (default 5)")
+    sp.add_argument("--force", action="store_true",
+                    help="archive an existing key for this name and make a new one")
+    sp.add_argument("--image", default=DEFAULT_IMAGE,
+                    help="the hiddenforge image to run (default: the published :latest)")
     _add_json(sp)
     sp.set_defaults(func=cmd_vanity)
 
     sp = sub.add_parser("backup", help="encrypted offline backup of the key volume")
-    sp.add_argument("--keys", default=str(_default_keys()))
-    sp.add_argument("--out", required=True)
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+    sp.add_argument("--out", required=True,
+                    help="file the encrypted backup is written to")
     sp.add_argument("--tool", choices=["age", "gpg", "openssl"], default=None,
                     help="age (interactive TTY prompt only) | gpg (scriptable, via "
                          "--passphrase-file) | openssl (refused: unauthenticated)")
-    sp.add_argument("--passphrase-file", default=None)
+    sp.add_argument("--passphrase-file", default=None,
+                    help="file holding the passphrase (read once, never printed); "
+                         "needed with --tool gpg")
     sp.add_argument("--require-aead", action="store_true",
                     help="refuse to write a CFB+MDC backup (require authenticated encryption)")
     _add_json(sp)
     sp.set_defaults(func=cmd_backup)
 
     sp = sub.add_parser("restore", help="restore a previous backup")
-    sp.add_argument("--keys", default=str(_default_keys()))
-    sp.add_argument("--input", required=True)
-    sp.add_argument("--tool", choices=["age", "gpg", "openssl"], default=None)
-    sp.add_argument("--passphrase-file", default=None)
-    sp.add_argument("--force", action="store_true")
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+    sp.add_argument("--input", required=True,
+                    help="the backup file to restore")
+    sp.add_argument("--tool", choices=["age", "gpg", "openssl"], default=None,
+                    help="tool the backup was made with (default: chosen from the file name)")
+    sp.add_argument("--passphrase-file", default=None,
+                    help="file holding the passphrase (read once, never printed)")
+    sp.add_argument("--force", action="store_true",
+                    help="replace key files that already exist")
     _add_json(sp)
     sp.set_defaults(func=cmd_restore)
 
     sp = sub.add_parser("client-auth",
                         help="opt-in: only clients you give a key to can reach the service")
-    sp.add_argument("op", choices=["add", "remove", "list"])
-    sp.add_argument("--name", default=DEFAULT_NAME)
-    sp.add_argument("--client", default=None)
-    sp.add_argument("--keys", default=str(_default_keys()))
-    sp.add_argument("--image", default=DEFAULT_IMAGE)
+    sp.add_argument("op", choices=["add", "remove", "list"],
+                    help="add a client, remove one, or list who is authorized")
+    sp.add_argument("--name", default=DEFAULT_NAME,
+                    help="service the clients are authorized for (default myapp)")
+    sp.add_argument("--client", default=None,
+                    help="client name, for add and remove")
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+    sp.add_argument("--image", default=DEFAULT_IMAGE,
+                    help="the hiddenforge image to run (default: the published :latest)")
     _add_json(sp)
     sp.set_defaults(func=cmd_client_auth)
 
     sp = sub.add_parser("unseal-keys",
                         help="turn key encryption at rest off (stop the service first)")
-    sp.add_argument("--name", default=DEFAULT_NAME)
-    sp.add_argument("--keys", default=str(_default_keys()))
-    sp.add_argument("--passphrase-file", default=None)
-    sp.add_argument("--image", default=DEFAULT_IMAGE)
+    sp.add_argument("--name", default=DEFAULT_NAME,
+                    help="service whose key is decrypted (default myapp)")
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+    sp.add_argument("--passphrase-file", default=None,
+                    help="file holding the passphrase the key was sealed with")
+    sp.add_argument("--image", default=DEFAULT_IMAGE,
+                    help="the hiddenforge image to run (default: the published :latest)")
     _add_json(sp)
     sp.set_defaults(func=cmd_unseal_keys)
 
     sp = sub.add_parser("rotate", help="DESTRUCTIVE: archive the identity and start over")
-    sp.add_argument("--keys", default=str(_default_keys()))
+    sp.add_argument("--keys", default=str(_default_keys()),
+                    help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
     sp.add_argument("--confirm", default=None, help="must be the literal ROTATE")
     _add_json(sp)
     sp.set_defaults(func=cmd_rotate)
@@ -3972,23 +4014,34 @@ def build_parser() -> argparse.ArgumentParser:
         ("decrypt-key", cmd_decrypt_key, "restore a key directory from its archive"),
     ):
         sp = sub.add_parser(cmd, help=helptext)
-        sp.add_argument("--keys", default=str(_default_keys()))
-        sp.add_argument("--name", required=True)
+        sp.add_argument("--keys", default=str(_default_keys()),
+                        help="the key directory (default ./tor-keys, or HIDDENFORGE_KEYS_DIR)")
+        sp.add_argument("--name", required=True,
+                        help="service whose key directory is encrypted (encrypt-key) or "
+                             "restored (decrypt-key)")
         sp.add_argument("--tool", choices=["age", "gpg"], default=None,
                         help="age (interactive TTY prompt only) | gpg (scriptable, "
                              "via --passphrase-file)")
-        sp.add_argument("--passphrase-file", default=None)
-        sp.add_argument("--delete-plaintext", action="store_true")
-        sp.add_argument("--force", action="store_true")
+        sp.add_argument("--passphrase-file", default=None,
+                        help="file holding the passphrase (read once, never printed)")
+        sp.add_argument("--delete-plaintext", action="store_true",
+                        help="encrypt-key: remove the plaintext key once the archive is "
+                             "checked to decrypt")
+        sp.add_argument("--force", action="store_true",
+                        help="encrypt-key: overwrite an existing archive; decrypt-key: move "
+                             "an existing key set aside")
         sp.add_argument("--require-aead", action="store_true",
                         help="refuse a CFB+MDC envelope (require authenticated encryption)")
         _add_json(sp)
         sp.set_defaults(func=fn)
 
     sp = sub.add_parser("verify-image", help="verify the signed image digest")
-    sp.add_argument("image", nargs="?", default=None)
-    sp.add_argument("--sigdir", default=DEFAULT_SIGNATURE_DIR)
-    sp.add_argument("--identity", default=DEFAULT_SIGN_IDENTITY)
+    sp.add_argument("image", nargs="?", default=None,
+                    help="image to verify (default: the published :latest)")
+    sp.add_argument("--sigdir", default=DEFAULT_SIGNATURE_DIR,
+                    help="folder holding the signed digest and signatures (default signatures)")
+    sp.add_argument("--identity", default=DEFAULT_SIGN_IDENTITY,
+                    help="signer identity the SSH-FIDO2 signature must carry")
     sp.add_argument("--skip-registry", action="store_true",
                     help="verify signatures only; do not query the registry")
     sp.add_argument("--allow-classical-only", action="store_true",
@@ -4006,9 +4059,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_verify_image)
 
     sp = sub.add_parser("sbom", help="generate an SPDX SBOM for an image")
-    sp.add_argument("--image", default=None)
-    sp.add_argument("--out", default="./hiddenforge.spdx.json")
-    sp.add_argument("--syft-image", default=SYFT_IMAGE)
+    sp.add_argument("--image", default=None,
+                    help="image to describe (default: the published :latest)")
+    sp.add_argument("--out", default="./hiddenforge.spdx.json",
+                    help="file the SPDX document is written to (default ./hiddenforge.spdx.json)")
+    sp.add_argument("--syft-image", default=SYFT_IMAGE,
+                    help="the pinned syft image that reads the image")
     _add_json(sp)
     sp.set_defaults(func=cmd_sbom)
 

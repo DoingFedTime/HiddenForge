@@ -1315,6 +1315,17 @@ def test_doctor_passes_when_torrc_is_complete(hf, tmp_path, capsys, monkeypatch)
     assert doc["ok"] is True
 
 
+def test_every_option_of_every_command_has_help_text(hf):
+    """`<command> --help` lists each option with a line saying what it does."""
+    import argparse
+    parser = hf.build_parser()
+    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    bare = [f"{name} {act.option_strings or act.dest}"
+            for name, sp in sub.choices.items() for act in sp._actions
+            if act.help is None and act.dest != "help"]
+    assert not bare, f"options with no help text: {bare}"
+
+
 @pytest.mark.parametrize("runtime", ["docker", "podman"])
 def test_deploy_sh_does_not_claim_a_file_that_is_not_there_yet(hf, tmp_path, capsys, runtime):
     """`<name>.onion` is written once the service is reachable, after deploy.sh
