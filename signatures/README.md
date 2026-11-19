@@ -96,8 +96,10 @@ to phone home to:
    openssl pkeyutl -verify -pubin -keyform DER -inkey /tmp/mldsa.der \
      -in hiddenforge.digest -sigfile /tmp/mldsa.sig
    ```
-   With `pqsign` installed, the equivalent is
-   `pqsign verify --pub sambent-mldsa.pub --sig hiddenforge.digest.mldsa --in hiddenforge.digest`.
+   `pqsign` is only the tool the signatures are made with; it is not something
+   to install. Stock OpenSSL 3.5 or later checks them, as above, and so does
+   `hiddenforge verify-image`. If your OpenSSL is older, the README's "Verifying
+   the Image" section has a one-line throwaway container that has 3.5.
 2. **SSH-FIDO2** (YubiKey hardware key): `hiddenforge.digest.sig`, not published for
    3.0.1. When a release carries one:
    ```
