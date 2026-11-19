@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9al0X/CEod680Q6ZNvvzdtxk6qZKPmuppMLQrhDzKxI='; style-src 'sha256-yYAN7swX/xw7Bo2A3kCz36fGhUHHBzwuKlOb2CjddK8='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9al0X/CEod680Q6ZNvvzdtxk6qZKPmuppMLQrhDzKxI='; style-src 'sha256-XDctm1Ic3moIyv9oKvhYEuUIOewi9SrYEklT9IHqrbM='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -63,8 +63,21 @@ input[type=text], input[type=number], select { width: 100%; padding: 11px 13px; 
   border: 1px solid var(--b2); border-radius: 4px; font: 14px var(--mono); transition: all 0.3s ease; min-height: 44px; }
 input:hover, select:hover { border-color: var(--b3); }
 input:focus, select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 1px var(--red-glow), 0 0 18px var(--red-glow); }
-.row { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr auto; gap: 10px; align-items: start; }
-.row .rm { margin-top: 37px; }
+/* A service row is three grid rows (label, input, message). Each field spans them with a
+ * subgrid, so every label shares one row and every input another: a label that wraps or
+ * a message under one field moves the others down with it, and the remove button, which
+ * sits in the input row and stretches to it, stays level with the inputs at any width,
+ * font size or zoom. */
+.row { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr auto; column-gap: 10px; row-gap: 0; }
+.row > div { grid-row: span 3; display: grid; grid-template-rows: subgrid; }
+.row .rm { grid-column: 5; grid-row: 2; align-self: stretch; }
+@supports not (grid-template-rows: subgrid) {
+  /* No subgrid: the fields are plain blocks and the button clears one label line (its
+   * line height plus its margins) as before. Same answer until a label wraps. */
+  .row { align-items: start; }
+  .row > div { display: block; grid-row: auto; }
+  .row .rm { grid-column: auto; grid-row: auto; align-self: start; margin-top: calc(14px + 6px + 1.6 * 11px); }
+}
 ::placeholder { color: var(--muted); opacity: 1; }
 input[aria-invalid=true] { border-color: var(--red-bold); }
 .fielderr { color: var(--red-bold); font: 12px/1.45 var(--mono); margin-top: 6px; }
@@ -100,8 +113,9 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
 @media (max-width: 768px) {
   .hf-root { width: 94vw; }
   .row { grid-template-columns: 1fr 1fr; }
+  .row > div { padding-bottom: 10px; }
   .stepbtn { min-width: 44%; }
-  .row .rm { margin-top: 0; justify-self: start; }
+  .row .rm { grid-row: auto; grid-column: 1 / -1; align-self: start; justify-self: start; margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

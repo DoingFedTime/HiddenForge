@@ -168,3 +168,9 @@ def test_ui_js_holds_no_copy_of_the_validation_rules():
         assert stale not in ui, stale
     assert "R.check.name" in ui or "R.check[" in ui
 
+
+def test_the_remove_button_is_aligned_by_the_grid_not_by_a_magic_margin():
+    css = (REPO / "wizard/style.css").read_text()
+    assert "37px" not in css and "subgrid" in css
+    assert ".row .rm { grid-column: 5; grid-row: 2; align-self: stretch; }" in css
+    assert "37px" not in (REPO / "wizard/ui.js").read_text()
