@@ -2381,6 +2381,48 @@ def _unmountable(keys: Path) -> str | None:
 CLIENT_RE = re.compile(r"[a-z0-9_][a-z0-9_-]{0,62}")
 
 
+def _own_subuid_range() -> tuple[int, int] | None:
+    """The first uid and the count of this user's subordinate uids, or None."""
+    try:
+        import pwd
+        name = pwd.getpwuid(os.getuid()).pw_name
+        for line in Path("/etc/subuid").read_text().splitlines():
+            who, _, rest = line.partition(":")
+            start, _, count = rest.partition(":")
+            if who in (name, str(os.getuid())) and start.isdigit() and count.isdigit():
+                return int(start), int(count)
+    except (OSError, KeyError, ImportError):
+        pass
+    return None
+
+
+def _engine_for_keys(keys: Path, name: str) -> str | None:
+    """The engine to run a command against an existing key directory.
+
+    The key directory of a rootless Podman stack belongs to the user's subuid for
+    the tor user. A rootful Docker engine, the default, cannot see inside it as
+    uid 100: `unseal-keys` answered "no sealed key; nothing to do" for a key that
+    was sealed. Only rootless Podman produces files owned by the user's own
+    subordinate uids, so that ownership says which engine the stack belongs to.
+    HIDDENFORGE_ENGINE still overrides.
+    """
+    eng = _engine()
+    if eng != "docker" or os.environ.get("HIDDENFORGE_ENGINE") or not shutil.which("podman"):
+        return eng
+    rng = _own_subuid_range()
+    for path in (keys / name, keys):
+        try:
+            owner = os.lstat(path).st_uid
+        except OSError:
+            continue
+        if rng and rng[0] <= owner < rng[0] + rng[1]:
+            _eprint(f"note: {path} belongs to the rootless Podman user namespace; "
+                    "using podman")
+            return "podman"
+        break
+    return eng
+
+
 def cmd_client_auth(args) -> int:
     """Client authorization (restricted discovery), opt-in.
 
@@ -2410,7 +2452,7 @@ def cmd_client_auth(args) -> int:
     if not keys.is_dir():
         return emit_json(EXIT_USAGE, keys=str(keys),
                          error=f"key directory {keys} does not exist")
-    eng = _engine()
+    eng = _engine_for_keys(keys, args.name)
     if eng is None:
         return emit_json(EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                            "client-auth runs inside the image")
@@ -2497,7 +2539,7 @@ def cmd_unseal_keys(args) -> int:
     if not keys.is_dir():
         return emit_json(EXIT_USAGE, keys=str(keys),
                          error=f"key directory {keys} does not exist")
-    eng = _engine()
+    eng = _engine_for_keys(keys, args.name)
     if eng is None:
         return emit_json(EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                            "unseal-keys runs inside the image")

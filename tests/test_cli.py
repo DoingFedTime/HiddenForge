@@ -1368,6 +1368,67 @@ def test_show_not_published_yet_is_a_plain_line_without_json(hf, tmp_path, capsy
     assert cap.err.startswith("error: address not published yet")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# commands that run the image against an existing key directory: which engine
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _keys_owned_by(hf, monkeypatch, tmp_path, uid, *, podman=True, subuids=(100000, 65536)):
+    keys = tmp_path / "keys"
+    (keys / "myapp").mkdir(parents=True)
+    real = os.lstat
+    monkeypatch.setattr(hf.os, "lstat", lambda p, **kw: type("S", (), {
+        "st_uid": uid})() if Path(p) == keys / "myapp" else real(p, **kw))
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.delenv("HIDDENFORGE_ENGINE", raising=False)
+    monkeypatch.setattr(hf.shutil, "which", lambda n: "/usr/bin/podman" if podman else None)
+    monkeypatch.setattr(hf, "_own_subuid_range", lambda: subuids)
+    return keys
+
+
+def test_keys_owned_by_the_users_subuid_use_podman(hf, monkeypatch, tmp_path, capsys):
+    keys = _keys_owned_by(hf, monkeypatch, tmp_path, 100099)
+    assert hf._engine_for_keys(keys, "myapp") == "podman"
+    assert "rootless Podman" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("uid, kw", [
+    (1000, {}),                        # the user's own files: Docker, as before
+    (99999, {}), (165536, {}),         # just outside the subuid range
+    (100099, {"podman": False}),       # no podman to hand it to
+    (100099, {"subuids": None}),       # no /etc/subuid entry
+])
+def test_other_key_directories_keep_the_default_engine(hf, monkeypatch, tmp_path, capsys,
+                                                       uid, kw):
+    keys = _keys_owned_by(hf, monkeypatch, tmp_path, uid, **kw)
+    assert hf._engine_for_keys(keys, "myapp") == "docker"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_pinned_engine_beats_the_key_directory_owner(hf, monkeypatch, tmp_path):
+    keys = _keys_owned_by(hf, monkeypatch, tmp_path, 100099)
+    monkeypatch.setenv("HIDDENFORGE_ENGINE", "docker")
+    assert hf._engine_for_keys(keys, "myapp") == "docker"
+
+
+def test_unseal_keys_runs_in_podman_for_a_podman_stacks_keys(hf, monkeypatch, tmp_path):
+    """Run against rootful Docker, the image could not enter the subuid-owned
+    directory and reported "no sealed key; nothing to do" for a sealed key."""
+    keys = _keys_owned_by(hf, monkeypatch, tmp_path, 100099)
+    pp = tmp_path / "pp"
+    pp.write_text("s3cret\n")
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(
+            {"ok": True, "exit_code": 0, "unsealed": True}) + "\n", "")
+
+    monkeypatch.setattr(hf.subprocess, "run", fake_run)
+    assert hf.main(["unseal-keys", "--keys", str(keys), "--name", "myapp",
+                    "--passphrase-file", str(pp), "--json"]) == 0
+    assert seen["cmd"][0] == "podman"
+
+
 def test_every_option_of_every_command_has_help_text(hf):
     """`<command> --help` lists each option with a line saying what it does."""
     import argparse
@@ -1415,6 +1476,14 @@ def test_setup_next_steps_put_compose_yml_where_deploy_sh_reads_it(hf, tmp_path,
     assert "Put your own compose.yml" in (out / "README.txt").read_text()
 
 
+def test_setup_next_steps_in_the_current_folder_need_no_cd(hf, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    hf.main(["setup", "--backend", "web:80", "-o", "."])
+    text = capsys.readouterr().out
+    assert "in this folder next to these files" in text
+    assert "3. ./deploy.sh" in text and "cd " not in text
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # exit-code contract
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1435,14 +1504,6 @@ def test_setup_output_matches_golden(hf, tmp_path, capsys):
             f"{name} drifted from tests/golden_setup/{name}; regenerate the golden "
             "if the change is intended"
         )
-
-
-def test_setup_next_steps_in_the_current_folder_need_no_cd(hf, tmp_path, capsys, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    hf.main(["setup", "--backend", "web:80", "-o", "."])
-    text = capsys.readouterr().out
-    assert "in this folder next to these files" in text
-    assert "3. ./deploy.sh" in text and "cd " not in text
 
 
 # ─────────────────────────────────────────────────────────────────────────────
