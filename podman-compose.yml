@@ -1,8 +1,8 @@
 # HiddenForge: rootless Podman compose file
 #
 # USAGE:
-#   1. Copy this file and make the two edits marked <-- EDIT (the service name,
-#      which appears twice, and the backend image)
+#   1. Copy this file and make the two edits marked <-- EDIT (the service name
+#      in the MYAPP_TOR_SERVICE_HOSTS line, and the backend image)
 #   2. mkdir -p ./tor-keys
 #   3. Bring it up. Recommended: Docker Compose v2 on the rootless Podman
 #      socket, the only way measured to apply every limit below (the Compose

@@ -21,17 +21,19 @@ hiddenforge setup --backend web:80 --name myapp --out ./deploy
 # 2. Save your own compose.yml, with your backend service in it, in ./deploy,
 #    next to compose.service.yml. hiddenforge does not write it.
 
-# 3. Merge it and start, from that folder. Do not edit the fragment.
+# 3. Merge it and start, from that folder. Do not edit the fragment by hand:
+#    to change it, run setup again with --force.
 cd ./deploy && docker compose -f compose.yml -f compose.service.yml up -d
 
-# 4. Read the address once it is ready (still in ./deploy: ./tor-keys is the
-#    folder the compose file mounts, relative to it).
-hiddenforge show --keys ./tor-keys --name myapp --json
+# 4. Read the address once it is ready. ./tor-keys is the folder the compose file
+#    mounts, relative to ./deploy, so from where you ran setup it is ./deploy/tor-keys:
+hiddenforge show --keys ./deploy/tor-keys --name myapp --json
+#    (inside ./deploy, `hiddenforge show --keys ./tor-keys ...` is the same thing)
 ```
 
 The generated `./deploy/deploy.sh` does step 3 and waits for the address. It runs
-from its own folder and reads your own `compose.yml` from there, not from the
-directory you ran `setup` in. Every command setup prints, and the `merge` command
+from its own folder (it changes into it, so `./tor-keys` is that folder's) and
+reads your own `compose.yml` from there, not from the directory you ran `setup` in. Every command setup prints, and the `merge` command
 in `hiddenforge.json`, assumes that same layout: `compose.yml` and
 `compose.service.yml` in the output folder.
 

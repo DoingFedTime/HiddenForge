@@ -1,8 +1,8 @@
 # HiddenForge: production-ready compose file
 #
 # USAGE:
-#   1. Copy this file and make the two edits marked <-- EDIT (the service name,
-#      which appears twice, and the backend image)
+#   1. Copy this file and make the two edits marked <-- EDIT (the service name
+#      in the MYAPP_TOR_SERVICE_HOSTS line, and the backend image)
 #   2. mkdir -p ./tor-keys
 #   3. docker compose up -d
 #   4. docker compose exec tor hiddenforge show --name myapp

@@ -96,14 +96,18 @@ hiddenforge setup --backend web:80 --name myapp --out ./deploy
 #    your app needs no ports and no Tor code
 cd ./deploy && docker compose -f compose.yml -f compose.service.yml up -d
 
-# 3. Read the .onion (also written to ./tor-keys/myapp.onion, in ./deploy)
-hiddenforge show --keys ./tor-keys --name myapp --json
+# 3. Read the .onion (also written to ./deploy/tor-keys/myapp.onion). From
+#    the folder you ran setup in:
+hiddenforge show --keys ./deploy/tor-keys --name myapp --json
+#    or, from inside ./deploy, where ./tor-keys is the folder the compose file mounts:
+cd ./deploy && hiddenforge show --keys ./tor-keys --name myapp --json
 ```
 
-The generated `./deploy/deploy.sh` does steps 2 and 3 in one go. It runs from its
-own folder and reads your own `compose.yml` from there, so every command
-`setup` prints, and the `merge` command in `hiddenforge.json`, starts in that
-folder.
+The generated `./deploy/deploy.sh` does step 2 and waits for the address. It runs
+from its own folder (it changes into it) and reads your own `compose.yml` from
+there, so every command `setup` prints, and the `merge` command in
+`hiddenforge.json`, starts in that folder. `./tor-keys` always means that folder's
+`tor-keys`, not one in the directory you ran `setup` from.
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
 or later, standard library only, nothing to `pip install`. Install it where
@@ -232,7 +236,10 @@ passphrase file sits on the same disk. Back the passphrase up separately: withou
 it the address is gone. To turn it off (or before rolling back to 2.1.6, which
 cannot read a sealed key), stop the service and run
 `hiddenforge unseal-keys --keys ./tor-keys --name myapp --passphrase-file ./key-passphrase.txt`,
-then remove the passphrase lines from the compose file. With `--no-root` under
+then write the fragment again without `--encrypt-keys` (`hiddenforge setup --force`
+with your other options), which leaves the passphrase lines out; the generated
+fragment is never edited by hand. If you wrote your own compose file, remove the
+`HIDDENFORGE_KEY_PASSPHRASE_FILE` line and the passphrase secret from it. With `--no-root` under
 rootless Podman the passphrase file belongs to the tor user's subuid; the
 CLI reads it for you, and `podman unshare cat ./key-passphrase.txt` copies it
 for a backup.
