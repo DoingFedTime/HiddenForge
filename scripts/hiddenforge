@@ -731,6 +731,10 @@ def cmd_show(args) -> int:
     try:
         if container is not None:
             validate_container(container)
+            if args.keys == str(_default_keys()) and not keys.is_dir():
+                info, _ = _docker_inspect(container)
+                if info:
+                    keys = _keys_of_container(args, info)
         if args.name:
             validate_name(args.name)
             entry = _fill_from_container(address_for(keys, args.name), container)
@@ -751,8 +755,7 @@ def cmd_show(args) -> int:
         return _fail(args, EXIT_USAGE, error=str(exc))
 
     if not keys.is_dir():
-        return _fail(args, EXIT_USAGE, keys=str(keys),
-                     error=f"key directory {keys} does not exist")
+        return _fail(args, EXIT_USAGE, keys=str(keys), error=_no_key_directory(keys))
     if not args.name and not entries:
         # Not listable (0751 by design) and no explicit name: say so clearly
         # rather than reporting an empty volume.
@@ -784,6 +787,17 @@ def cmd_show(args) -> int:
     return rc
 
 
+def _no_key_directory(keys: Path) -> str:
+    """The key directory is not here: say how to find the stack, as the ambiguity error does.
+
+    From a folder that is not the stack's the default ./tor-keys is somewhere else, and
+    "does not exist" alone left the user guessing.
+    """
+    return (f"key directory {keys} does not exist here. cd into the folder of the stack "
+            "you mean and run the command again, or pass --container NAME (read the "
+            "key directory that container mounts) or --keys DIR")
+
+
 def _not_ready_error(keys: Path, name: str) -> str:
     """Why there is no address, as precisely as the host can tell.
 
@@ -794,6 +808,8 @@ def _not_ready_error(keys: Path, name: str) -> str:
     ever. The exit code stays 4, because on Docker the same unreadable directory is
     the ordinary state until the address is published.
     """
+    if not keys.is_dir():
+        return f"address not generated yet: {_no_key_directory(keys)}"
     d = keys / name
     if not d.is_dir():
         return "address not generated yet (no key directory for this service)"

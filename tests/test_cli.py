@@ -1638,6 +1638,35 @@ def test_show_not_published_yet_is_a_plain_line_without_json(hf, tmp_path, capsy
     assert cap.err.startswith("error: address not published yet")
 
 
+@pytest.mark.parametrize("name_args", [[], ["--name", "myapp"]])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_show_without_a_key_directory_says_how_to_find_the_stack(
+        hf, tmp_path, capsys, name_args, as_json):
+    """From a folder that is not the stack's, `show` said only "key directory tor-keys does
+    not exist". It gives the advice the ambiguity error gives: cd into the stack's folder,
+    or pass --container."""
+    rc = hf.main(["show", *name_args, *(["--json"] if as_json else [])])
+    cap = capsys.readouterr()
+    text = json.loads(cap.out)["error"] if as_json else cap.err
+    assert rc in (hf.EXIT_USAGE, hf.EXIT_NOT_READY)
+    assert "tor-keys does not exist" in text
+    assert "cd into the folder of the stack" in text and "--container" in text
+    assert "--keys" in text
+
+
+def test_show_container_reads_the_keys_that_container_mounts(hf, monkeypatch, tmp_path, capsys):
+    """The advice above works: with --container and no key directory here, show reads the
+    host side of the container's own mount, as status and doctor do."""
+    stack = tmp_path / "stack-keys"
+    _write_service(stack, "app", VECTOR_PUB_HEX, VECTOR_ONION)
+    info = {"Mounts": [{"Destination": hf.KEYS_MOUNT_DEST, "Source": str(stack)}]}
+    monkeypatch.setattr(hf, "_docker_inspect", lambda c: (info, None))
+    rc = hf.main(["show", "--container", "tor"])
+    cap = capsys.readouterr()
+    assert rc == 0 and cap.out == f"app {VECTOR_ONION}\n"
+    assert str(stack) in cap.err
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # commands that run the image against an existing key directory: which engine
 # ─────────────────────────────────────────────────────────────────────────────

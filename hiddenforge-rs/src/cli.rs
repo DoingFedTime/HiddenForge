@@ -808,7 +808,14 @@ fn info_lines(m: &Json) -> Vec<String> {
     ]
 }
 
+fn no_key_directory(keys: &str) -> String {
+    format!("key directory {keys} does not exist here. cd into the folder of the stack you mean and run the command again, or pass --container NAME (read the key directory that container mounts) or --keys DIR")
+}
+
 fn not_ready_error(keys: &str, name: &str) -> String {
+    if !is_dir(keys) {
+        return format!("address not generated yet: {}", no_key_directory(keys));
+    }
     let d = join(keys, name);
     if !is_dir(&d) {
         return "address not generated yet (no key directory for this service)".into();
@@ -879,10 +886,7 @@ fn cmd_show(a: &Args) -> i32 {
             EXIT_USAGE,
             vec![
                 ("keys", keys.as_str().into()),
-                (
-                    "error",
-                    format!("key directory {keys} does not exist").into(),
-                ),
+                ("error", no_key_directory(&keys).into()),
             ],
         );
     }
