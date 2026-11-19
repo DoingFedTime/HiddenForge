@@ -71,9 +71,25 @@ read a little differently (see below), and the compose file is unchanged.
   read by its owner.** `deploy.sh` gives it to the tor user, so the host user got
   "Permission denied" from `unseal-keys --passphrase-file ./key-passphrase.txt`.
   The file stays 0600 and the tor user's; the CLI reads it through `podman unshare`.
-- **Plain output for a person.** `show`, `status` and `doctor` printed a JSON error
-  document when run without `--json`; they now print one `error:` line. `vanity`
-  without `--json` named files as `/keys/...`; it now gives the paths on this host.
+- **Plain output for a person.** Every command printed a JSON error document when
+  run without `--json` (`show`, `status` and `doctor` first, then `setup`, `vanity`,
+  `backup`, `restore`, `rotate`, `encrypt-key`, `decrypt-key`, `client-auth`,
+  `unseal-keys`, `verify-image` and `sbom`); they now print one `error:` line, with
+  the same exit code, and `--json` still gives the document. The same holds for
+  `setup`, `rotate`, `backup`, `restore`, `encrypt-key` and `decrypt-key` inside the
+  image. `vanity` without `--json` named files as `/keys/...`; it now gives the
+  paths on this host, quoted for a shell, and rewrites only a path that starts with
+  `/keys/`. It also runs in the engine that holds the key directory, like
+  `unseal-keys`.
+- **`status`, `show` and `doctor` look for the container once.** They asked Docker
+  and Podman again for every use of the name (`show` once per service).
+- **`verify-image` says what is true when the ML-DSA half cannot be checked.** The
+  OpenSSL version was printed twice, `--allow-classical-only` was suggested when
+  the SSH-FIDO2 signature was missing too (and `--allow-pq-only` when the ML-DSA one
+  was not checked), and `--allow-pq-only` still ended in "neither signature was
+  verified". A flag is offered only when it has a verified half to accept, the
+  message says to install OpenSSL 3.5 only when that is what is missing, and the
+  closing line names the half you accepted.
 - **Every option has a help line** in `--help`; `setup`, `vanity`, `backup` and
   others had many with none.
 
@@ -87,12 +103,24 @@ read a little differently (see below), and the compose file is unchanged.
   commands in `README.txt` read it from that folder, but nothing said so, and
   `setup`'s "Next" steps named a `compose.yml` in the current directory. `README.txt`,
   the wizard and the "Next" steps now say where it goes and run the commands from there.
+- **`hiddenforge.json`'s `merge` and `bare_command` agree with that.** They named
+  `compose.yml` in the current directory and the fragment by its path. They are now
+  `cd <output folder> && docker compose -f compose.yml -f compose.service.yml up -d`
+  (`podman-compose` for Podman), which works from any directory. The fields and
+  `contract_version` 1 are unchanged; a program that ran the old string from the
+  folder holding its own `compose.yml` should run the new one instead, with
+  that file in the output folder. The CLI, the image's binary and the wizard
+  write the same file.
 
 ### Documentation
 
-- `verify-image` needs OpenSSL 3.5 or later, or `pqsign`, for the ML-DSA-65 check. On
-  an older OpenSSL the digest matches but the result is `NOT VERIFIED` and the exit
-  code is 1; README and docs/INTEGRATION.md now say so.
+- `verify-image` needs OpenSSL 3.5 or later for the ML-DSA-65 check. On an older
+  OpenSSL the digest matches but the result is `NOT VERIFIED` and the exit code is
+  1. README and docs/INTEGRATION.md say so, say to run the CLI from a clone of the
+  repository, and give a one-line throwaway container with OpenSSL 3.5 for a
+  one-off check.
+- The quick start and docs/INTEGRATION.md put your `compose.yml` in the output
+  folder and run the commands from there, as `setup` does.
 - The quick start no longer says `MYAPP` appears twice in `docker-compose.yml`.
 
 ### Setup wizard
@@ -111,6 +139,13 @@ read a little differently (see below), and the compose file is unchanged.
 - **The backend host starts empty.** It was pre-filled with `web`, so a setup
   whose backend has another name was wrong without any sign. It now shows `e.g.
   web` as a hint and has to be filled in.
+- **The page's field messages come from the same place as the rules.** The limits
+  for a name, a host and a port are constants in the code that writes the files,
+  and the messages under a field are built from them, so the page cannot say one
+  thing and the generator another.
+- **The remove button stays level with the inputs.** It was a fixed distance from
+  the top of its row; a label that wrapped, a message under a field or a larger
+  font moved the inputs and not the button.
 - **Reduced motion is respected.** With "reduce motion" set in the system, the
   header text appears at once and the fade-in and hover movement are off.
 
