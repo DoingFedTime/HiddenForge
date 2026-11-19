@@ -1957,6 +1957,15 @@ def _is_ip_literal(value: str) -> bool:
         return False
 
 
+def _keys_flag(keys: str) -> str:
+    """` --keys <dir>` for the commands setup prints, empty for the default directory.
+
+    A command that reads the address or the status has to look where the compose
+    file mounts the keys; without it the default ./tor-keys is looked at.
+    """
+    return "" if keys == DEFAULT_KEYS else f" --keys {shlex.quote(keys)}"
+
+
 def _env_var(name: str) -> str:
     return f"{name.upper().replace('-', '_')}_TOR_SERVICE_HOSTS"
 
@@ -2440,7 +2449,7 @@ def cmd_setup(args) -> int:
                 "name": n,
                 "env_var": _env_var(n),
                 "env_value": ",".join(v),
-                "address_command": f"hiddenforge show --json --name {n}",
+                "address_command": f"hiddenforge show --json --name {n}{_keys_flag(keys)}",
                 "address_file": f"{keys}/{n}.onion",
                 "key_path": f"{keys}/{n}/{SECRET_FILE}",
             }
@@ -2462,8 +2471,8 @@ def cmd_setup(args) -> int:
             "onion_port": int(services[first["name"]][0].split(":")[0]),
             "output_dir": str(out.resolve()),
             "merge": merge_cmd,
-            "address_command": f"hiddenforge show --json --name {first['name']}",
-            "ready_command": "hiddenforge status --json",
+            "address_command": first["address_command"],
+            "ready_command": f"hiddenforge status --json{_keys_flag(keys)}",
             "bare_command": merge_cmd,
             "address_file": first["address_file"],
             "key_path": first["key_path"],
@@ -2500,7 +2509,7 @@ def cmd_setup(args) -> int:
         _narrate(args, f"  3. {cd}./deploy.sh")
         _narrate(args, f"     (or: {cd}{up_cmd})")
         for n in sorted(services):
-            _narrate(args, f"  4. hiddenforge show --json --name {n}")
+            _narrate(args, f"  4. hiddenforge show --json --name {n}{_keys_flag(keys)}")
         return EXIT_OK
     except (ValueError, EOFError, OSError) as exc:
         if isinstance(exc, EOFError):

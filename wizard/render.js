@@ -124,6 +124,8 @@
     }
     return out + '"';
   }
+  // " --keys <dir>" for the commands setup prints, empty for the default directory.
+  function keysFlag(keys) { return keys === "./tor-keys" ? "" : " --keys " + shlexQuote(keys); }
   function envVar(n) { return n.toUpperCase().split("-").join("_") + "_TOR_SERVICE_HOSTS"; }
   function isIpLiteral(h) {
     if (/^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(h)) return true;
@@ -352,7 +354,7 @@
     var list = svc.map(function (s) {
       return {
         name: s[0], env_var: envVar(s[0]), env_value: s[1].join(","),
-        address_command: "hiddenforge show --json --name " + s[0],
+        address_command: "hiddenforge show --json --name " + s[0] + keysFlag(o.keys),
         address_file: o.keys + "/" + s[0] + ".onion",
         key_path: o.keys + "/" + s[0] + "/" + SECRET_FILE
       };
@@ -362,8 +364,8 @@
       name: first.name, env_var: first.env_var, env_value: first.env_value, services: list,
       backend: svc[0][1][0].split(":")[1], image: o.image, keys: o.keys, container: o.container,
       runtime: o.runtime, onion_port: parseInt(svc[0][1][0].split(":")[0], 10), output_dir: o.outputDir, merge: merge,
-      address_command: "hiddenforge show --json --name " + first.name,
-      ready_command: "hiddenforge status --json", bare_command: merge,
+      address_command: first.address_command,
+      ready_command: "hiddenforge status --json" + keysFlag(o.keys), bare_command: merge,
       address_file: first.address_file, key_path: first.key_path,
       contract_version: CONTRACT_VERSION, hiddenforge_version: VERSION
     };

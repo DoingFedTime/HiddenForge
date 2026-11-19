@@ -995,6 +995,15 @@ fn cmd_doctor(a: &Args) -> i32 {
 
 // ── setup ──
 
+/// ` --keys <dir>` for the commands setup prints, empty for the default directory.
+fn keys_flag(keys: &str) -> String {
+    if keys == DEFAULT_KEYS {
+        String::new()
+    } else {
+        format!(" --keys {}", shlex_quote(keys))
+    }
+}
+
 pub fn shlex_quote(s: &str) -> String {
     if s.is_empty() {
         return "''".into();
@@ -1667,7 +1676,7 @@ fn cmd_setup(a: &Args) -> i32 {
                     .with("env_value", v.join(",").into())
                     .with(
                         "address_command",
-                        format!("hiddenforge show --json --name {n}").into(),
+                        format!("hiddenforge show --json --name {n}{}", keys_flag(&keys)).into(),
                     )
                     .with("address_file", format!("{keys}/{n}.onion").into())
                     .with("key_path", format!("{keys}/{n}/{SECRET_FILE}").into())
@@ -1703,9 +1712,12 @@ fn cmd_setup(a: &Args) -> i32 {
             .with("merge", merge.as_str().into())
             .with(
                 "address_command",
-                format!("hiddenforge show --json --name {first}").into(),
+                format!("hiddenforge show --json --name {first}{}", keys_flag(&keys)).into(),
             )
-            .with("ready_command", "hiddenforge status --json".into())
+            .with(
+                "ready_command",
+                format!("hiddenforge status --json{}", keys_flag(&keys)).into(),
+            )
             .with("bare_command", merge.as_str().into())
             .with("address_file", format!("{keys}/{first}.onion").into())
             .with("key_path", format!("{keys}/{first}/{SECRET_FILE}").into())

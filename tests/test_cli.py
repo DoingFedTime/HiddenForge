@@ -1883,6 +1883,27 @@ def test_no_root_deploy_sh_keeps_the_directory_private_to_the_tor_user(hf, tmp_p
     assert "chmod 700 ./tor-keys" in sh and "chmod 751" not in sh
 
 
+def test_the_descriptor_and_next_steps_read_the_keys_setup_was_given(hf, tmp_path, capsys):
+    """address_command and ready_command ignored --keys, so for a stack with its keys
+    elsewhere they looked in ./tor-keys and found nothing."""
+    out = tmp_path / "o"
+    assert hf.main(["setup", "--backend", "web:80", "--name", "blog", "-o", str(out),
+                    "--keys", "/srv/my keys"]) == 0
+    text = capsys.readouterr().out
+    doc = json.loads((out / "hiddenforge.json").read_text())
+    assert doc["address_command"] == "hiddenforge show --json --name blog --keys '/srv/my keys'"
+    assert doc["services"][0]["address_command"] == doc["address_command"]
+    assert doc["ready_command"] == "hiddenforge status --json --keys '/srv/my keys'"
+    assert "  4. hiddenforge show --json --name blog --keys '/srv/my keys'\n" in text
+    # the default directory needs no flag: the commands are unchanged
+    out2 = tmp_path / "o2"
+    hf.main(["setup", "--backend", "web:80", "--name", "blog", "-o", str(out2), "--json"])
+    capsys.readouterr()
+    doc2 = json.loads((out2 / "hiddenforge.json").read_text())
+    assert doc2["address_command"] == "hiddenforge show --json --name blog"
+    assert doc2["ready_command"] == "hiddenforge status --json"
+
+
 def test_podman_deploy_sh_prints_the_command_that_reads_the_address(hf, tmp_path, capsys):
     hf.main(["setup", "--backend", "web:80", "--name", "blog", "--runtime", "podman",
              "--keys", "./tor-keys", "-o", str(tmp_path), "--json"])
