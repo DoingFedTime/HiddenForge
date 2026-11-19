@@ -2523,7 +2523,7 @@ def _rewrite_key_paths(doc: dict, keys: Path, container_prefix: str = "/keys/") 
     its own key directory. Every path field must be rewritten - leaving one as a
     container path is silently wrong.
     """
-    for field in ("key_path", "key_dir", "address_path", "public_key_path"):
+    for field in ("key_path", "key_dir", "address_path", "public_key_path", "archived"):
         val = doc.get(field)
         if isinstance(val, str) and val.startswith(container_prefix):
             doc[field] = str(keys / val[len(container_prefix):])
@@ -2831,26 +2831,36 @@ def cmd_vanity(args) -> int:
         return _fail(args, EXIT_USAGE, error=str(exc))
 
     keys = Path(args.keys).resolve()
-    try:
-        validate_keys_dir(str(keys))
-    except ValueError as exc:
-        return _fail(args, EXIT_USAGE, error=str(exc))
-    if (err := _unmountable(keys)) is not None:
-        return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
-    keys.mkdir(parents=True, exist_ok=True)
     target = keys / args.name
-    if (target.exists() or target.is_symlink()) and not args.force:
-        return _fail(args, EXIT_USAGE, name=args.name, key_dir=str(target),
-                     error=f"{target} already exists; pass --force to archive it "
-                           "and generate a new address")
-
-    eng = _engine_for_keys(keys, args.name)
+    existed = False
+    # A benchmark writes nothing, so it needs no key directory: it must not create
+    # one (the empty ./tor-keys it left behind was noise in the user's folder) or
+    # mount one (an engine creates a missing mount source as root).
+    if args.bench:
+        eng = _engine()
+    else:
+        try:
+            validate_keys_dir(str(keys))
+        except ValueError as exc:
+            return _fail(args, EXIT_USAGE, error=str(exc))
+        if (err := _unmountable(keys)) is not None:
+            return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
+        keys.mkdir(parents=True, exist_ok=True)
+        existed = target.exists() or target.is_symlink()
+        if existed and not args.force:
+            return _fail(args, EXIT_USAGE, name=args.name, key_dir=str(target),
+                         error=f"{target} already exists; pass --force to archive it "
+                               "and generate a new address")
+        eng = _engine_for_keys(keys, args.name)
     if eng is None:
         return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
                                              "vanity runs the generator inside the image")
 
-    inner = ["vanity", "--prefix", args.prefix,
-             "--name", args.name, "--out", "/keys", "--json"]
+    # --json only when asked: the generator prints its own plain text otherwise, and
+    # a person used to get its raw JSON document.
+    inner = ["vanity", "--prefix", args.prefix, "--name", args.name, "--out", "/keys"]
+    if args.json:
+        inner += ["--json"]
     if args.threads:
         inner += ["--threads", str(args.threads)]
     if args.bench:
@@ -2862,7 +2872,8 @@ def cmd_vanity(args) -> int:
     # The generator needs nothing from the network, so it gets none: a key
     # should be made where nothing can carry it away.
     cmd = [eng, "run", "--rm", "--network", "none",
-           "--security-opt", "no-new-privileges", "-v", f"{keys}:/keys",
+           "--security-opt", "no-new-privileges",
+           *([] if args.bench else ["-v", f"{keys}:/keys"]),
            args.image, *inner]
     # Unbounded by design: a vanity search may run for hours for a long prefix;
     # a timeout here would be the bug. (Contrast the _run() wrapper, which is
@@ -2895,6 +2906,12 @@ def cmd_vanity(args) -> int:
 
     if out:
         print(host_paths(out))
+    if proc.returncode == 0 and not args.bench and existed:
+        # --force kept the old key set (renamed, never deleted); the generator's
+        # plain text does not say where.
+        old = sorted(keys.glob(f"{args.name}.replaced-*"), key=lambda p: p.stat().st_mtime)
+        if old:
+            print(f"The previous key set was kept as {shlex.quote(str(old[-1]))}")
     if proc.stderr.strip():
         _eprint(host_paths(proc.stderr.strip()))
     return proc.returncode

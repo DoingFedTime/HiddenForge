@@ -385,10 +385,11 @@ def test_rewrite_key_paths_rewrites_every_field(hf, tmp_path):
         "key_dir": "/keys/app",
         "address_path": "/keys/app/hostname",
         "public_key_path": "/keys/app/hs_ed25519_public_key",
+        "archived": "/keys/app.replaced-1700000000",
         "onion": "x.onion",
     }
     out = hf._rewrite_key_paths(doc, tmp_path)
-    for field in ("key_path", "key_dir", "address_path", "public_key_path"):
+    for field in ("key_path", "key_dir", "address_path", "public_key_path", "archived"):
         assert out[field].startswith(str(tmp_path)), field
         assert "/keys/" not in out[field], field
     assert out["onion"] == "x.onion"
@@ -1466,6 +1467,46 @@ def test_vanity_without_json_reports_host_paths(hf, monkeypatch, tmp_path, capsy
     assert "/var/keys/x and /keys2/y untouched" in cap.out
     assert f"error: '{real}/vt' already exists" in cap.err
     assert "{" not in cap.out
+
+
+def test_vanity_asks_the_generator_for_json_only_when_the_user_did(hf, monkeypatch, tmp_path):
+    """Without --json a person used to get the generator's raw JSON document."""
+    seen = []
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, '{"ok": true}\n', ""))
+    base = ["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(tmp_path / "k")]
+    assert hf.main(base) == 0 and hf.main([*base, "--json"]) == 0
+    assert "--json" not in seen[0] and "--json" in seen[1]
+
+
+def test_vanity_bench_creates_no_key_directory_and_mounts_none(hf, monkeypatch, tmp_path,
+                                                              capsys):
+    seen = []
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, "mkp224o throughput: 1\n", ""))
+    keys = tmp_path / "tor-keys"
+    assert hf.main(["vanity", "--prefix", "hf", "--bench", "--keys", str(keys)]) == 0
+    capsys.readouterr()
+    assert not keys.exists()
+    assert "-v" not in seen[0] and "--bench" in seen[0]
+
+
+def test_vanity_force_says_where_the_old_key_set_went(hf, monkeypatch, tmp_path, capsys):
+    keys = tmp_path / "my keys"
+    (keys / "vt").mkdir(parents=True)
+
+    def run(cmd, **kw):
+        (keys / "vt.replaced-1700000000").mkdir()
+        return subprocess.CompletedProcess(cmd, 0, "Found hfabc.onion\n", "")
+
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run", run)
+    assert hf.main(["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(keys),
+                    "--force"]) == 0
+    assert (f"The previous key set was kept as '{keys.resolve()}/vt.replaced-1700000000'"
+            in capsys.readouterr().out)
 
 
 def test_vanity_rewrites_only_paths_that_start_with_keys_slash(hf, monkeypatch, tmp_path,
