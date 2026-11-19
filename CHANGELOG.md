@@ -2,10 +2,37 @@
 
 All notable changes to HiddenForge are documented here.
 
-The latest release is **3.0.1**; its image digest and signatures are in
+The latest release is **3.0.2**; its image digest and signatures are in
 `signatures/` on master (a release's signatures are committed after its tag).
-3.0.1 is signed with ML-DSA-65 only, as 3.0.0 and 2.1.x are. `v2.0.5` is a git tag with no
+3.0.2 is signed with ML-DSA-65 only, as 3.0.1, 3.0.0 and 2.1.x are. `v2.0.5` is a git tag with no
 image of its own: its changes ship with 2.1.0.
+
+---
+
+## [3.0.2] - 2026-11-19
+
+OpenSSL moves from 3.5.9-r1 to 3.5.9-r2. Pull and recreate: compose files,
+keys and the address stay as they are.
+
+### Dependencies
+
+- **`libcrypto3` and `libssl3` 3.5.9-r2** (Docker Hardened Images build of
+  2026-11-16). OpenSSL's advisory of 2026-11-10 lists five Low-severity issues
+  in 3.5.x, all fixed upstream in 3.5.10: AES-GCM-SIV (an out-of-bounds read on
+  a short IV, and a zero-length AAD update that resets the AAD already
+  supplied), the QUIC client (a use after free, an uninitialised address),
+  and a CMS encryption loop. r1 is affected; r2 carries the AES-GCM-SIV
+  AAD fix (checked: the same call sequence gives the whole-AAD tag on r2 and
+  the last-fragment-only tag on r1). Neither DHI nor Alpine has packaged
+  3.5.10 yet, so scanners that match on the version number alone still list
+  these issues against r2.
+- `openssl-dev` and `openssl` 3.5.9-r2 join the build inputs for the same
+  reason (the C builder's installed `openssl` must match the new libraries).
+  They are not in the image.
+- The DHI package index was refreshed to list them. It now also lists a DHI
+  build of `zlib` 1.4-r0 under the same name and version as Alpine's, which
+  the image keeps using: Alpine's repository is tagged `@alpine` in the
+  Dockerfile and only `zlib` and `zlib-dev` are installed from it.
 
 ---
 

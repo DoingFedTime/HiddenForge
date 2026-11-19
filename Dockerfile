@@ -44,9 +44,13 @@ COPY --from=inputs index/APKINDEX-alpine-main-aarch64.tar.gz /repo-alpine/aarch6
 COPY --from=inputs tor/tor-0.4.9.17.tar.gz /src/tor.tar.gz
 COPY --chmod=0644 vendor/mkp224o-5172c0fd.tar.gz /src/mkp224o.tar.gz
 # Offline, from the verified local repositories only.
-RUN --network=none printf '/repo\n/repo-alpine\n' > /etc/apk/repositories; \
+# Alpine's repository is tagged: only the two packages named with @alpine come
+# from it. DHI's index lists its own zlib 1.4-r0 under the same name and version
+# as Alpine's, and an untagged apk takes the first match, whose file is not in
+# the archive.
+RUN --network=none printf '/repo\n@alpine /repo-alpine\n' > /etc/apk/repositories; \
     apk add --no-cache --no-network \
-        make fortify-headers libevent-dev openssl-dev zlib-dev=1.4-r0 zlib=1.4-r0 zstd-dev xz-dev \
+        make fortify-headers libevent-dev openssl-dev zlib-dev@alpine=1.4-r0 zlib@alpine=1.4-r0 zstd-dev xz-dev \
         libseccomp-dev libcap-dev autoconf automake libsodium-dev libsodium-static; \
     rm -f /var/log/apk.log
 # Tor: relay and directory-authority code compiled out (an onion service never
@@ -116,7 +120,7 @@ RUN --network=none cp -a /out/. /stage/; \
     # records them and every scanner sees exactly what the image holds.
     apk --root /rt --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
         add --no-cache --no-network --no-scripts \
-        libevent libssl3 libcrypto3 zlib=1.4-r0 zstd-libs xz-libs libseccomp libcap2; \
+        libevent libssl3 libcrypto3 zlib@alpine=1.4-r0 zstd-libs xz-libs libseccomp libcap2; \
     mkdir /delta; \
     for p in libevent libssl3 libcrypto3 zlib zstd-libs xz-libs libseccomp libcap2; do \
       apk --root /rt --no-network info -q -L "$p" | grep -v '^$' | while read -r f; do \
@@ -150,7 +154,7 @@ FROM runtime
 ARG SOURCE_DATE_EPOCH=0
 LABEL org.opencontainers.image.title="HiddenForge" \
       org.opencontainers.image.description="Hardened Tor v3 onion service container" \
-      org.opencontainers.image.version="3.0.1" \
+      org.opencontainers.image.version="3.0.2" \
       org.opencontainers.image.source="https://sambent.dev/sam/HiddenForge" \
       org.opencontainers.image.licenses="GPL-3.0-only" \
       org.opencontainers.image.base.name="dhi.io/static:20261020-musl-alpine3.23" \

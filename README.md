@@ -1,6 +1,6 @@
 # HiddenForge
 
-**Latest release: [3.0.1](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.1).**
+**Latest release: [3.0.2](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.2).**
 
 I run my own services as onion services, and I wanted one container that gets
 the Tor side right and that anyone can check: pinned inputs, signed releases and
@@ -385,9 +385,9 @@ serves the base and builder images and refuses anonymous pulls.
 
 ```bash
 docker login dhi.io
-git clone --branch v3.0.1 https://sambent.dev/sam/HiddenForge.git hf && cd hf
+git clone --branch v3.0.2 https://sambent.dev/sam/HiddenForge.git hf && cd hf
 python3 scripts/build_inputs.py fetch \
-  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.1/hiddenforge-inputs-3.0.1.tar ./inputs
+  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.2/hiddenforge-inputs-3.0.2.tar ./inputs
 docker buildx create --name hf-repro --driver docker-container \
   --driver-opt image=moby/buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
 docker buildx build --builder hf-repro --no-cache --provenance=false \

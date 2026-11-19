@@ -8,7 +8,10 @@ signature. Every version below was checked against its publisher on
 **2026-11-15** and is the newest available: Tor's release directory, the live
 DHI and Alpine 3.23 package indexes (all 27 locked packages, for each of the two
 architectures), crates.io and mkp224o's repository. The exceptions are the base and
-builder images, noted after each table.
+builder images, noted after each table. On **2026-11-19** the DHI index was read
+again and OpenSSL moved from 3.5.9-r1 to 3.5.9-r2 (`libcrypto3`, `libssl3` and
+`openssl-dev`, both architectures; grype reported four High findings in r1); no other
+locked apk had a newer version there.
 
 ## In the image
 
@@ -16,9 +19,9 @@ builder images, noted after each table.
 |---|---|---|---|
 | Base | `dhi.io/static:20261020-musl-alpine3.23` (by digest) | Docker Hardened Images | musl, CA bundle, tzdata, `/etc/passwd`. Used unchanged |
 | Tor | 0.4.9.17 | Tor Project release tarball, compiled in the build | The whole point. Relay and directory-authority code compiled out |
-| `hiddenforge` | 3.0.1 | `hiddenforge-rs/` in this repository | Entrypoint, supervisor, in-image CLI, healthcheck, guard monitors |
+| `hiddenforge` | 3.0.2 | `hiddenforge-rs/` in this repository | Entrypoint, supervisor, in-image CLI, healthcheck, guard monitors |
 | mkp224o | commit `5172c0fd` | vendored source, `vendor/` | Vanity address generator. Static binary, CC0-1.0 |
-| `libcrypto3`, `libssl3` | 3.5.9-r1 | DHI apk | Tor's OpenSSL; also the key-sealing cipher |
+| `libcrypto3`, `libssl3` | 3.5.9-r2 | DHI apk | Tor's OpenSSL; also the key-sealing cipher. Alpine 3.23's own index still stops at 3.5.9-r0, so DHI's r2 is the newest build of either |
 | `libevent` | 2.1.13-r0 | DHI apk | Tor's event loop |
 | `zlib` | 1.4-r0 | Alpine main | Tor's directory decompression. Alpine's build: DHI's 1.3.2-r2 carries CVE-2026-4738 (fixed by backport, but scanners report it) |
 | `zstd-libs` | 1.5.7-r2 | DHI apk | Tor's directory compression |

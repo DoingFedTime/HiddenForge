@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "3.0.1";
+  var VERSION = "3.0.2";
   var CONTRACT_VERSION = 1;
   var SECRET_FILE = "hs_ed25519_secret_key";
 
