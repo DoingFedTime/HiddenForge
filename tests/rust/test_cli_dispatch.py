@@ -72,10 +72,11 @@ def test_every_operator_command_is_reached(scratch, cmd, prefix):
     """`hiddenforge <cmd>` in the container, and `docker run <image> <cmd>`,
     which the image ENTRYPOINT (`hiddenforge run`) receives as `run <cmd>`."""
     r = run("hiddenforge", [*prefix, cmd, "-h"], scratch)
-    if cmd == "client-auth":  # needs an operation first: its own usage error, as JSON
+    if cmd == "client-auth":  # needs an operation first: its own usage error, one line
         assert (
             r.rc == 2
-            and "usage: hiddenforge client-auth {add,remove,list}" in json.loads(r.out)["error"]
+            and r.out == ""
+            and r.err.startswith("error: usage: hiddenforge client-auth {add,remove,list}")
         )
     else:
         assert r.rc == 0 and r.out.startswith(f"usage: hiddenforge {cmd} [-h]"), (r.out, r.err)
@@ -291,14 +292,19 @@ def test_usage_shows_flags_bare_and_value_options_with_their_name(scratch):
 
 
 def test_client_auth_needs_an_operation(scratch):
-    for args in ([], ["frob"], ["--json"]):
+    usage = (
+        "usage: hiddenforge client-auth {add,remove,list} [--name <service>] "
+        "[--client <name>] [--keys DIR] [--json]"
+    )
+    for args in ([], ["frob"]):
         r = run("hiddenforge", ["client-auth", *args], scratch)
-        assert r.rc == 2 and json.loads(r.out) == {
-            "ok": False,
-            "exit_code": 2,
-            "error": "usage: hiddenforge client-auth {add,remove,list} [--name <service>] "
-            "[--client <name>] [--keys DIR] [--json]",
-        }
+        assert (r.rc, r.out, r.err) == (2, "", f"error: {usage}\n")
+    r = run("hiddenforge", ["client-auth", "--json"], scratch)
+    assert r.rc == 2 and r.err == "" and json.loads(r.out) == {
+        "ok": False,
+        "exit_code": 2,
+        "error": usage,
+    }
 
 
 # ───────────────────────── internal probes (supervisor) ──────────────────────

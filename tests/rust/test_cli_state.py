@@ -364,6 +364,39 @@ def test_client_auth_names_are_checked_before_the_directory(ca):
     assert r.rc == 2 and "invalid service name" in error_of(r)
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["list", "--keys", "keys", "--name", "nope"],
+        ["list", "--keys", "keys", "--name", "Bad"],
+        ["add", "--keys", "keys", "--name", "svc"],
+        ["remove", "--keys", "keys", "--name", "svc", "--client", "ghost-less/x"],
+        ["add", "--keys", "keys", "--name", "nokey", "--client", "a"],
+    ],
+    ids=" ".join,
+)
+def test_client_auth_errors_are_one_line_unless_json(ca, scratch, args):
+    """In the image these printed a JSON document to a person at a terminal; the host
+    CLI asks for --json itself, so it is unaffected."""
+    service(scratch / "keys", "nokey", pub=None)
+    plain = ca(*args)
+    assert plain.rc != 0 and plain.out == ""
+    assert plain.err.startswith("error: ") and plain.err.count("\n") == 1, plain
+    j = ca(*args, "--json")
+    doc = json.loads(j.out)
+    assert j.rc == plain.rc and j.err == "" and doc["ok"] is False
+    assert doc["error"] == plain.err[len("error: ") : -1]
+
+
+def test_client_auth_failure_to_write_is_one_line_unless_json(ca, scratch):
+    auth = scratch / "keys" / "svc" / "authorized_clients"
+    auth.mkdir()
+    (auth / "evil.auth").symlink_to(scratch / "elsewhere")
+    plain = ca("remove", "--keys", "keys", "--name", "svc", "--client", "evil")
+    assert plain.rc == 1 and plain.out == ""
+    assert "is not a regular file; refusing to touch it" in error_of(plain)
+
+
 @pytest.mark.parametrize("client", ["a", "a-b", "a_b", "0", "a" * 63])
 def test_client_auth_accepts_valid_names(ca, client):
     r = ca("add", "--keys", "keys", "--name", "svc", "--client", client, "--json")
@@ -681,15 +714,11 @@ def unseal(scratch, *args, stdin=None, **env):
 
 
 def test_unseal_without_a_passphrase_source(scratch):
+    msg = "no passphrase: pass --passphrase-file or set HIDDENFORGE_KEY_PASSPHRASE_FILE"
     r = unseal(scratch, "--name", "hftestsvc")
-    assert (r.rc, json.loads(r.out)) == (
-        2,
-        {
-            "ok": False,
-            "exit_code": 2,
-            "error": "no passphrase: pass --passphrase-file or set HIDDENFORGE_KEY_PASSPHRASE_FILE",
-        },
-    )
+    assert (r.rc, r.out, r.err) == (2, "", f"error: {msg}\n")
+    r = unseal(scratch, "--name", "hftestsvc", "--json")
+    assert (r.rc, json.loads(r.out)) == (2, {"ok": False, "exit_code": 2, "error": msg})
 
 
 def test_unseal_names_come_from_the_flag_or_the_environment(scratch):
@@ -722,6 +751,19 @@ def test_unseal_names_come_from_the_flag_or_the_environment(scratch):
     )
     r = unseal(scratch, "--passphrase-file", "pp", "--name", "Bad")
     assert r.rc == 2 and error_of(r).startswith("invalid service name 'Bad'")
+
+
+def test_unseal_errors_are_one_line_unless_json(scratch):
+    write(scratch / "pp", STRONG + "\n")
+    for args in (["--name", "Bad"], []):
+        plain = unseal(scratch, "--passphrase-file", "pp", *args)
+        assert plain.rc == 2 and plain.out == ""
+        assert plain.err.startswith("error: ") and plain.err.count("\n") == 1, plain
+        j = unseal(scratch, "--passphrase-file", "pp", *args, "--json")
+        assert j.rc == 2 and j.err == "" and json.loads(j.out)["error"] == plain.err[7:-1]
+    # a passphrase file that is not there
+    plain = unseal(scratch, "--passphrase-file", "missing", "--name", "x")
+    assert plain.rc == 1 and plain.out == "" and plain.err.startswith("error: ")
 
 
 def test_unseal_text_output(scratch):
@@ -768,7 +810,7 @@ def test_unseal_refuses_a_short_passphrase(scratch, source):
             env=env_for(),
             timeout=30,
         )
-        r = type("R", (), {"rc": p.returncode, "out": p.stdout})
+        r = type("R", (), {"rc": p.returncode, "out": p.stdout, "err": p.stderr})
     assert r.rc == 1
     assert "the passphrase is 11 characters; at least" in error_of(r)
 

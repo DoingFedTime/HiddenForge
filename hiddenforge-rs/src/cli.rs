@@ -2691,13 +2691,14 @@ fn cmd_client_auth(a: &Args, op: &str) -> i32 {
     let keys = py_path(&a.get("keys").map_or_else(default_keys_env, String::from));
     let name = a.get("name").unwrap_or(DEFAULT_NAME);
     if let Err(e) = validate_name(name) {
-        return emit_json(EXIT_USAGE, vec![("error", e.into())]);
+        return fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]);
     }
     // The files belong to the tor user, who must be able to read them and whose
     // directory they live in; written as root they would be root's.
     if crate::privs::is_root() {
         if let Err(e) = crate::compat::become_tor() {
-            return emit_json(
+            return fail_or_json(
+                a,
                 EXIT_FAIL,
                 vec![(
                     "error",
@@ -2708,7 +2709,7 @@ fn cmd_client_auth(a: &Args, op: &str) -> i32 {
     }
     let svc = join(&keys, name);
     if !is_dir(&svc) {
-        return emit_json(
+        return fail_or_json(a,
             EXIT_USAGE,
             vec![("error", format!("no service {name} in {keys}: start it once, or generate its key, before authorizing clients").into())],
         );
@@ -2735,17 +2736,18 @@ fn cmd_client_auth(a: &Args, op: &str) -> i32 {
                 }
                 EXIT_OK
             }
-            Err(e) => emit_json(EXIT_FAIL, vec![("error", e.into())]),
+            Err(e) => fail_or_json(a, EXIT_FAIL, vec![("error", e.into())]),
         },
         "add" | "remove" => {
             let Some(client) = a.get("client") else {
-                return emit_json(
+                return fail_or_json(
+                    a,
                     EXIT_USAGE,
                     vec![("error", "--client <name> is required".into())],
                 );
             };
             if !crate::clientauth::client_name_ok(client) {
-                return emit_json(
+                return fail_or_json(a,
                     EXIT_USAGE,
                     vec![("error", format!("invalid client name {}: lowercase letters, digits, '-' and '_', max 63", py::safe_str(client)).into())],
                 );
@@ -2776,13 +2778,13 @@ fn cmd_client_auth(a: &Args, op: &str) -> i32 {
                             EXIT_OK
                         }
                     }
-                    Err(e) => emit_json(EXIT_FAIL, vec![("error", e.into())]),
+                    Err(e) => fail_or_json(a, EXIT_FAIL, vec![("error", e.into())]),
                 };
             }
             let onion =
                 read_pubkey(&format!("{svc}/{PUBLIC_FILE}")).and_then(|k| sha3::derive_onion(&k));
             let Some(onion) = onion else {
-                return emit_json(
+                return fail_or_json(a,
                     EXIT_USAGE,
                     vec![("error", format!("{name} has no public key yet: start it once before authorizing clients").into())],
                 );
@@ -2817,7 +2819,7 @@ fn cmd_client_auth(a: &Args, op: &str) -> i32 {
                     println!("ClientOnionAuthDir (Tor Browser: paste the key part when it asks for the onion's key).");
                     EXIT_OK
                 }
-                Err(e) => emit_json(EXIT_FAIL, vec![("error", e.into())]),
+                Err(e) => fail_or_json(a, EXIT_FAIL, vec![("error", e.into())]),
             }
         }
         _ => unreachable!("the dispatcher passes add, remove or list"),
@@ -2851,7 +2853,8 @@ fn cmd_unseal_keys(a: &Args) -> i32 {
         .map(String::from)
         .or_else(crate::sealed::passphrase_file)
     else {
-        return emit_json(
+        return fail_or_json(
+            a,
             EXIT_USAGE,
             vec![(
                 "error",
@@ -2871,11 +2874,12 @@ fn cmd_unseal_keys(a: &Args) -> i32 {
         crate::keycrypt::read_passphrase(&pf)
     } {
         Ok(p) => p,
-        Err(e) => return emit_json(EXIT_FAIL, vec![("error", e.into())]),
+        Err(e) => return fail_or_json(a, EXIT_FAIL, vec![("error", e.into())]),
     };
     if crate::privs::is_root() {
         if let Err(e) = crate::compat::become_tor() {
-            return emit_json(
+            return fail_or_json(
+                a,
                 EXIT_FAIL,
                 vec![(
                     "error",
@@ -2887,14 +2891,14 @@ fn cmd_unseal_keys(a: &Args) -> i32 {
     let names = match a.get("name") {
         Some(n) => {
             if let Err(e) = validate_name(n) {
-                return emit_json(EXIT_USAGE, vec![("error", e.into())]);
+                return fail_or_json(a, EXIT_USAGE, vec![("error", e.into())]);
             }
             vec![n.to_string()]
         }
         None => env_service_names(),
     };
     if names.is_empty() {
-        return emit_json(
+        return fail_or_json(a,
             EXIT_USAGE,
             vec![("error", "no service named: pass --name, or run it in the tor service, where <NAME>_TOR_SERVICE_HOSTS is set".into())],
         );
@@ -2916,7 +2920,8 @@ fn cmd_unseal_keys(a: &Args) -> i32 {
                 skipped.push(Json::Str(n.clone()));
             }
             Err(e) => {
-                return emit_json(
+                return fail_or_json(
+                    a,
                     EXIT_FAIL,
                     vec![("error", e.into()), ("unsealed", Json::Arr(done))],
                 )
@@ -3024,10 +3029,15 @@ pub fn run(cmd: &str, rest: &[String]) -> Option<i32> {
                 r,
             )
             .map_or_else(|c| c, |a| cmd_client_auth(&a, op)),
-            _ => emit_json(
-                EXIT_USAGE,
-                vec![("error", "usage: hiddenforge client-auth {add,remove,list} [--name <service>] [--client <name>] [--keys DIR] [--json]".into())],
-            ),
+            _ => {
+                let usage = "usage: hiddenforge client-auth {add,remove,list} [--name <service>] [--client <name>] [--keys DIR] [--json]";
+                if rest.iter().any(|x| x == "--json") {
+                    emit_json(EXIT_USAGE, vec![("error", usage.into())])
+                } else {
+                    eprintln!("error: {usage}");
+                    EXIT_USAGE
+                }
+            }
         },
         "unseal-keys" => parse(
             "hiddenforge unseal-keys",
