@@ -359,13 +359,29 @@ hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --allow-pq-only --js
 hiddenforge sbom --image sambent.dev/sam/hiddenforge:latest --out hf.spdx.json
 ```
 
-Checking the ML-DSA-65 signature needs **OpenSSL 3.5 or later**, or `pqsign`, on
-the machine that runs the command. On an older OpenSSL (Ubuntu 24.04 ships 3.0)
-the registry digest still matches the signed digest, but the signature is not
-checked, so the command prints `NOT VERIFIED`, says why, and exits 1. That is not
-a verified image; install OpenSSL 3.5+ or `pqsign` and run it again. The
-[Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image)
-page has the steps.
+Checking the ML-DSA-65 signature needs **OpenSSL 3.5 or later** on the machine
+that runs the command. On an older OpenSSL (Ubuntu 24.04 ships 3.0) the registry
+digest still matches the signed digest, but the signature is not checked, so the
+command prints `NOT VERIFIED`, says why, and exits 1. That is not a verified
+image. Run the CLI from a clone of this repository (`git clone
+https://sambent.dev/sam/HiddenForge.git && cd HiddenForge`, then
+`scripts/hiddenforge verify-image ...`): it reads `signatures/` from there.
+
+If your OpenSSL is older, a throwaway container with 3.5 can do the one check. It
+needs no network, writes nothing to the clone, and compares the digest in the
+image reference with the signed one (the registry is not asked, so the result is
+`complete: false`; pull `image@digest` on the host first):
+
+```bash
+docker run --rm --network none -v "$PWD":/hf:ro -w /hf dhi.io/python:3.12-alpine3.23-dev \
+  python3 scripts/hiddenforge verify-image \
+  "sambent.dev/sam/hiddenforge@$(cat signatures/hiddenforge.digest)" --skip-registry --allow-pq-only
+```
+
+Any image that has Python 3.10+ and OpenSSL 3.5+ works in place of that one (it is
+the Docker Hardened Images build this project builds from; `docker login dhi.io`
+first). The [Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image)
+page has the rest of the steps.
 
 The CLI checks the registry digest against the signed digest, then both
 signatures against the pinned keys, never against keys found in the signature

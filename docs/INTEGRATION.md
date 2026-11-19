@@ -398,8 +398,7 @@ hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --json
 Resolves the registry digest with `skopeo` (no pull), compares it to
 `signatures/hiddenforge.digest`, and verifies both halves of the hybrid
 signature over that digest: SSH-FIDO2 (YubiKey, via `ssh-keygen`) and ML-DSA-65
-(post-quantum, via OpenSSL 3.5 or later, falling back to `pqsign` if OpenSSL is
-older). The digest file is read once and the same bytes feed every check.
+(post-quantum, via OpenSSL 3.5 or later). The digest file is read once and the same bytes feed every check.
 
 **The trust anchor is pinned in the CLI**, not read from the signature
 directory: the release signer keys (`PINNED_ALLOWED_SIGNERS`) and the SHA-256 of
@@ -409,14 +408,26 @@ verify an image signed by someone else, name their keys explicitly with
 `--allowed-signers FILE` and/or `--mldsa-pub FILE`; the result then says
 `"trust_anchor": "operator-supplied"`.
 
-ML-DSA-65 needs **OpenSSL 3.5 or later** (or `pqsign`) on the machine that runs
-the command. On an older OpenSSL (Ubuntu 24.04 has 3.0) the registry digest
-still matches the signed digest (`"digest_match": true`), but the signature is
-unchecked, so the result is `NOT VERIFIED` with exit 1. See the wiki page
+ML-DSA-65 needs **OpenSSL 3.5 or later** on the machine that runs the command. On
+an older OpenSSL (Ubuntu 24.04 has 3.0) the registry digest still matches the
+signed digest (`"digest_match": true`), but the signature is unchecked, so the
+result is `NOT VERIFIED` with exit 1. The CLI is `scripts/hiddenforge` in a clone
+of the repository, run from its root (it reads `signatures/`). For a one-off check
+without installing OpenSSL 3.5, run it in a throwaway container that has it, with
+the image pinned by digest (no registry is asked, so the result is `complete: false`):
+
+```bash
+docker run --rm --network none -v "$PWD":/hf:ro -w /hf dhi.io/python:3.12-alpine3.23-dev \
+  python3 scripts/hiddenforge verify-image \
+  "sambent.dev/sam/hiddenforge@$(cat signatures/hiddenforge.digest)" --skip-registry --allow-pq-only
+```
+
+(`dhi.io` needs `docker login dhi.io`; any image with Python 3.10+ and OpenSSL 3.5+
+will do.) See the wiki page
 [Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image).
 
 A hybrid signature with one half unexamined is **not verified**: if the ML-DSA
-signature is missing from the set, or neither OpenSSL 3.5+ nor `pqsign` is
+signature is missing from the set, or OpenSSL 3.5+ is not
 available to check it, the command
 fails (exit 1). `--allow-classical-only` accepts the SSH-FIDO2 signature alone,
 and `--allow-pq-only` accepts the ML-DSA signature alone when the SSH-FIDO2 one
