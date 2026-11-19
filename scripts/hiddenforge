@@ -2209,11 +2209,31 @@ if [ -z "$COMPOSE" ]; then
     fi
 fi"""
         up = '"$COMPOSE"'
+        # Docker Compose on Podman's socket recreates every container on each `up -d`, with
+        # nothing changed: Podman 4 reports a network by its name where Docker reports its
+        # id, and Compose reads that as a changed network. A re-run of deploy.sh restarted
+        # the stack (a minute without the service). A stack whose every service already
+        # runs is left alone, and the command that applies a change is printed.
+        bring_up = """SERVICES=""
+RUNNING=""
+if [ "$COMPOSE" != podman-compose ]; then
+    SERVICES=$("$COMPOSE" -f "$BASE" -f compose.service.yml config --services 2>/dev/null | sort || :)
+    RUNNING=$("$COMPOSE" -f "$BASE" -f compose.service.yml ps --services --status running 2>/dev/null | sort || :)
+fi
+if [ -n "$SERVICES" ] && [ "$SERVICES" = "$RUNNING" ]; then
+    echo "The stack is already running, so it is left as it is: Docker Compose on Podman's"
+    echo "socket would restart every container (it takes a network's name for a change)."
+    echo "To apply an edited compose file or a newer image, run this instead:"
+    printf '%s\\n' '  DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml up -d --force-recreate'
+else
+    "$COMPOSE" -f "$BASE" -f compose.service.yml up -d
+fi"""  # noqa: E501 (shell lines of the generated script)
     else:
         engine_check = ("if ! command -v docker >/dev/null 2>&1; then\n"
                         '    echo "docker not installed. Install Docker Engine first." >&2\n'
                         "    exit 1\nfi")
         up = "docker compose"
+        bring_up = 'docker compose -f "$BASE" -f compose.service.yml up -d'
     container_q = shlex.quote(container)
     # The key directory's mode. Not 0700 for the default (root) container: its tor
     # user (uid 100) is "other" to the host user who owns the directory and must be
@@ -2303,7 +2323,7 @@ echo "==> Preparing key directory {keys_dir_display}"
 mkdir -p {keys_q}
 {key_mode}{own_step}
 echo "==> Bringing the stack up"
-{up} -f "$BASE" -f compose.service.yml up -d
+{bring_up}
 
 echo "==> Waiting for the .onion address(es) (up to 180s each)"
 for svc in {names}; do

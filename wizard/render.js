@@ -233,7 +233,7 @@
     var names = sortedServices(services).map(function (s) { return shlexQuote(s[0]); }).join(" ");
     var keysQ = shlexQuote(o.keys);
     var disp = o.keys.split("\\").join("\\\\").split('"').join("'").split("$").join("\\$").split("`").join("'");
-    var engineCheck, up;
+    var engineCheck, up, bringUp;
     if (o.runtime === "podman") {
       engineCheck = 'COMPOSE=""\n' +
         'SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"\n' +
@@ -251,10 +251,25 @@
         '        echo "Neither Docker Compose (with podman.socket) nor podman-compose found." >&2\n' +
         "        exit 1\n    fi\nfi";
       up = '"$COMPOSE"';
+      bringUp = "SERVICES=\"\"\n" +
+        "RUNNING=\"\"\n" +
+        "if [ \"$COMPOSE\" != podman-compose ]; then\n" +
+        "    SERVICES=$(\"$COMPOSE\" -f \"$BASE\" -f compose.service.yml config --services 2>/dev/null | sort || :)\n" +
+        "    RUNNING=$(\"$COMPOSE\" -f \"$BASE\" -f compose.service.yml ps --services --status running 2>/dev/null | sort || :)\n" +
+        "fi\n" +
+        "if [ -n \"$SERVICES\" ] && [ \"$SERVICES\" = \"$RUNNING\" ]; then\n" +
+        "    echo \"The stack is already running, so it is left as it is: Docker Compose on Podman's\"\n" +
+        "    echo \"socket would restart every container (it takes a network's name for a change).\"\n" +
+        "    echo \"To apply an edited compose file or a newer image, run this instead:\"\n" +
+        "    printf '%s\\n' '  DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml up -d --force-recreate'\n" +
+        "else\n" +
+        "    \"$COMPOSE\" -f \"$BASE\" -f compose.service.yml up -d\n" +
+        "fi";
     } else {
       engineCheck = "if ! command -v docker >/dev/null 2>&1; then\n" +
         '    echo "docker not installed. Install Docker Engine first." >&2\n    exit 1\nfi';
       up = "docker compose";
+      bringUp = 'docker compose -f "$BASE" -f compose.service.yml up -d';
     }
     var containerQ = shlexQuote(o.container);
     var ownStep = "";
@@ -305,7 +320,7 @@
       "    exit 1\nfi\n\n" +
       'echo "==> Preparing key directory ' + disp + '"\nmkdir -p ' + keysQ + "\n" + keyMode +
       ownStep + "\n" +
-      'echo "==> Bringing the stack up"\n' + up + ' -f "$BASE" -f compose.service.yml up -d\n\n' +
+      'echo "==> Bringing the stack up"\n' + bringUp + "\n\n" +
       'echo "==> Waiting for the .onion address(es) (up to 180s each)"\n' +
       "for svc in " + names + "; do\n" +
       '    onion=""\n    for _ in $(seq 1 180); do\n' +

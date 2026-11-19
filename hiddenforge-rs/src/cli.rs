@@ -1381,7 +1381,7 @@ fn render_deploy(services: &Services, o: &SetupOpts) -> String {
         .replace('"', "'")
         .replace('$', "\\$")
         .replace('`', "'");
-    let (engine_check, up) = if o.runtime == "podman" {
+    let (engine_check, up, bring_up) = if o.runtime == "podman" {
         (
             r#"COMPOSE=""
 SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"
@@ -1407,12 +1407,28 @@ if [ -z "$COMPOSE" ]; then
 fi"#
             .to_string(),
             "\"$COMPOSE\"".to_string(),
+            r#"SERVICES=""
+RUNNING=""
+if [ "$COMPOSE" != podman-compose ]; then
+    SERVICES=$("$COMPOSE" -f "$BASE" -f compose.service.yml config --services 2>/dev/null | sort || :)
+    RUNNING=$("$COMPOSE" -f "$BASE" -f compose.service.yml ps --services --status running 2>/dev/null | sort || :)
+fi
+if [ -n "$SERVICES" ] && [ "$SERVICES" = "$RUNNING" ]; then
+    echo "The stack is already running, so it is left as it is: Docker Compose on Podman's"
+    echo "socket would restart every container (it takes a network's name for a change)."
+    echo "To apply an edited compose file or a newer image, run this instead:"
+    printf '%s\n' '  DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock docker compose -f compose.yml -f compose.service.yml up -d --force-recreate'
+else
+    "$COMPOSE" -f "$BASE" -f compose.service.yml up -d
+fi"#
+                .to_string(),
         )
     } else {
         (
             "if ! command -v docker >/dev/null 2>&1; then\n    echo \"docker not installed. Install Docker Engine first.\" >&2\n    exit 1\nfi"
                 .to_string(),
             "docker compose".to_string(),
+            "docker compose -f \"$BASE\" -f compose.service.yml up -d".to_string(),
         )
     };
     let container_q = shlex_quote(o.container);
@@ -1481,7 +1497,7 @@ echo "==> Preparing key directory {disp}"
 mkdir -p {keys_q}
 {key_mode}{own_step}
 echo "==> Bringing the stack up"
-{up} -f "$BASE" -f compose.service.yml up -d
+{bring_up}
 
 echo "==> Waiting for the .onion address(es) (up to 180s each)"
 for svc in {names}; do

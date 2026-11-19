@@ -2011,6 +2011,62 @@ def test_deploy_sh_leaves_the_key_directory_traversable_on_every_run(
     assert r.returncode == 0 and stat.S_IMODE((out / "tor-keys").stat().st_mode) & 0o001
 
 
+def _podman_deploy_run(hf, tmp_path, running):
+    """Run the Podman deploy.sh with a stand-in for Docker Compose on Podman's socket.
+    `running` is the output of `ps --services --status running`. Returns the stand-in's
+    calls and the run."""
+    import socket
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "compose.yml").write_text("services: {}\n")
+    hf.main(["setup", "--backend", "web:80", "--runtime", "podman", "-o", str(out), "--json"])
+    stub = tmp_path / "compose-stub"
+    calls = tmp_path / "calls"
+    stub.write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> {calls}\n'
+        'case " $* " in\n'
+        '  *" config --services "*) printf "tor\\nweb\\n";;\n'
+        f'  *" ps --services --status running "*) printf {shlex.quote(running)};;\n'
+        '  *" exec "*) echo "myapp abc.onion";;\n'
+        "esac\n")
+    stub.chmod(0o755)
+    script = (out / "deploy.sh").read_text().replace(
+        "/usr/libexec/docker/cli-plugins/docker-compose", str(stub))
+    (out / "deploy.sh").write_text(script)
+    run_dir = tmp_path / "xdg"
+    (run_dir / "podman").mkdir(parents=True)
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(str(run_dir / "podman" / "podman.sock"))
+    try:
+        r = subprocess.run(["bash", str(out / "deploy.sh")], capture_output=True, text=True,
+                           env={**os.environ, "XDG_RUNTIME_DIR": str(run_dir)}, cwd=out)
+    finally:
+        sock.close()
+    return calls.read_text().splitlines() if calls.exists() else [], r
+
+
+def test_podman_deploy_sh_leaves_a_running_stack_alone(hf, tmp_path, capsys):
+    """Docker Compose on Podman's socket recreates every container on each `up`, because
+    Podman reports a network's name where Docker reports its id and Compose reads that as
+    a changed network: about a minute of downtime on every re-run of deploy.sh."""
+    calls, r = _podman_deploy_run(hf, tmp_path, "tor\nweb\n")
+    capsys.readouterr()
+    assert r.returncode == 0, r.stderr
+    assert not [c for c in calls if " up " in f" {c} "], calls
+    assert "already running" in r.stdout and "--force-recreate" in r.stdout
+    assert "myapp .onion: abc.onion" in r.stdout
+
+
+@pytest.mark.parametrize("running", ["", "web\n"])
+def test_podman_deploy_sh_starts_a_stack_that_is_not_all_running(hf, tmp_path, capsys, running):
+    calls, r = _podman_deploy_run(hf, tmp_path, running)
+    capsys.readouterr()
+    assert r.returncode == 0, r.stderr
+    assert any(" up -d" in f" {c}" and "--force-recreate" not in c for c in calls), calls
+    assert "already running" not in r.stdout
+
+
 def test_no_root_deploy_sh_keeps_the_directory_private_to_the_tor_user(hf, tmp_path, capsys):
     hf.main(["setup", "--backend", "web:80", "--no-root", "-o", str(tmp_path), "--json"])
     capsys.readouterr()
