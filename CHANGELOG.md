@@ -61,8 +61,12 @@ read a little differently (see below), and the compose file is unchanged.
   it used. `HIDDENFORGE_ENGINE=docker|podman` still pins one.
 - **`unseal-keys` and `client-auth` use Podman for a Podman stack's keys.** Run
   against Docker, `unseal-keys` could not enter the key directory and said "no
-  sealed key; nothing to do" for a key that was sealed. A key directory owned by
-  the user's subordinate uids is a rootless Podman one.
+  sealed key; nothing to do" for a key that was sealed. The engine is the one
+  that runs the container mounting the key directory (stopped ones count), asked
+  of Docker and of Podman. Only when no container uses it does ownership by the
+  user's subordinate uids (every line of `/etc/subuid`, or Podman's own uid map)
+  point at Podman, and not when Docker itself runs rootless, which writes those
+  files too.
 - **The passphrase file of `--no-root --encrypt-keys` under rootless Podman can be
   read by its owner.** `deploy.sh` gives it to the tor user, so the host user got
   "Permission denied" from `unseal-keys --passphrase-file ./key-passphrase.txt`.

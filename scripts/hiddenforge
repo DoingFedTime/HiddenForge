@@ -2488,19 +2488,69 @@ def _unmountable(keys: Path) -> str | None:
 CLIENT_RE = re.compile(r"[a-z0-9_][a-z0-9_-]{0,62}")
 
 
-def _own_subuid_range() -> tuple[int, int] | None:
-    """The first uid and the count of this user's subordinate uids, or None."""
+SUBUID_FILE = "/etc/subuid"
+
+
+def _own_subuid_ranges() -> list[tuple[int, int]]:
+    """Every (first uid, count) of subordinate uids this user may use.
+
+    /etc/subuid can hold several lines for one user, by name or by number. Without
+    that file (a host that keeps them in LDAP or in systemd-homed) Podman's own
+    uid map says which host uids its user namespace covers.
+    """
+    ranges: list[tuple[int, int]] = []
     try:
         import pwd
-        name = pwd.getpwuid(os.getuid()).pw_name
-        for line in Path("/etc/subuid").read_text().splitlines():
+        names = {pwd.getpwuid(os.getuid()).pw_name, str(os.getuid())}
+        for line in Path(SUBUID_FILE).read_text().splitlines():
             who, _, rest = line.partition(":")
             start, _, count = rest.partition(":")
-            if who in (name, str(os.getuid())) and start.isdigit() and count.isdigit():
-                return int(start), int(count)
+            if who in names and start.isdigit() and count.isdigit():
+                ranges.append((int(start), int(count)))
     except (OSError, KeyError, ImportError):
         pass
-    return None
+    if not ranges and shutil.which("podman"):
+        proc = _run(["podman", "unshare", "cat", "/proc/self/uid_map"], timeout=30)
+        for line in proc.stdout.splitlines() if proc.returncode == 0 else []:
+            fields = line.split()
+            # "<id inside> <id outside> <count>": the part that is not this user's own uid
+            if len(fields) == 3 and all(f.isdigit() for f in fields) \
+                    and int(fields[1]) != os.getuid():
+                ranges.append((int(fields[1]), int(fields[2])))
+    return ranges
+
+
+def _engines_mounting(keys: Path, engines: list[str]) -> dict[str, set[str]]:
+    """For each engine, the ids of the containers (running or not) that mount `keys`.
+
+    This is evidence of which engine owns a key directory: the container that
+    uses it is in that engine.
+    """
+    held: dict[str, set[str]] = {}
+    for eng in engines:
+        ids = _run([eng, "ps", "-a", "-q", "--no-trunc"], timeout=30).stdout.split()
+        if not ids:
+            continue
+        proc = _run([eng, "inspect", "--format", "{{.Id}}|{{json .Mounts}}", *ids],
+                    timeout=30)
+        for line in proc.stdout.splitlines():
+            cid, _, raw = line.partition("|")
+            try:
+                mounts = json.loads(raw) or []
+            except json.JSONDecodeError:
+                continue
+            for m in mounts if isinstance(mounts, list) else []:
+                src = m.get("Source") if isinstance(m, dict) else None
+                if isinstance(src, str) and src and os.path.realpath(src) == str(keys):
+                    held.setdefault(eng, set()).add(cid)
+    return held
+
+
+def _docker_is_rootless() -> bool:
+    """True when the Docker engine reports it runs rootless (it then also writes
+    files owned by the user's subordinate uids)."""
+    proc = _run(["docker", "info", "--format", "{{json .SecurityOptions}}"], timeout=30)
+    return proc.returncode == 0 and "rootless" in proc.stdout
 
 
 def _engine_for_keys(keys: Path, name: str) -> str | None:
@@ -2509,20 +2559,41 @@ def _engine_for_keys(keys: Path, name: str) -> str | None:
     The key directory of a rootless Podman stack belongs to the user's subuid for
     the tor user. A rootful Docker engine, the default, cannot see inside it as
     uid 100: `unseal-keys` answered "no sealed key; nothing to do" for a key that
-    was sealed. Only rootless Podman produces files owned by the user's own
-    subordinate uids, so that ownership says which engine the stack belongs to.
+    was sealed.
+
+    The engine is the one that runs the container mounting this directory, found
+    by asking Docker and Podman for their containers' mounts. Ownership by the
+    user's subordinate uids alone does not say: rootless Docker writes those too.
+    So it decides only when no container uses the directory, and not when Docker
+    itself is rootless, where it cannot tell the two apart and the default stays.
     HIDDENFORGE_ENGINE still overrides.
     """
     eng = _engine()
-    if eng != "docker" or os.environ.get("HIDDENFORGE_ENGINE") or not shutil.which("podman"):
+    if eng is None or os.environ.get("HIDDENFORGE_ENGINE"):
         return eng
-    rng = _own_subuid_range()
+    installed = [e for e in (eng, *("docker", "podman")) if shutil.which(e)]
+    installed = list(dict.fromkeys(installed))
+    if len(installed) < 2:
+        return eng
+    held = _engines_mounting(keys, installed)
+    if held:
+        if eng in held:
+            # Docker's CLI on Podman's socket lists Podman's containers as its own
+            # (the same ids); the default engine reaches them, so it stays.
+            return eng
+        found = sorted(held)[0]
+        _eprint(f"note: {keys} is mounted by a container in {found}, not {eng}; "
+                f"using {found}")
+        return found
+    if "podman" not in installed or eng == "podman":
+        return eng
+    ranges = _own_subuid_ranges()
     for path in (keys / name, keys):
         try:
             owner = os.lstat(path).st_uid
         except OSError:
             continue
-        if rng and rng[0] <= owner < rng[0] + rng[1]:
+        if any(lo <= owner < lo + n for lo, n in ranges) and not _docker_is_rootless():
             _eprint(f"note: {path} belongs to the rootless Podman user namespace; "
                     "using podman")
             return "podman"

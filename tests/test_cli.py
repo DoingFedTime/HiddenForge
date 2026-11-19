@@ -35,6 +35,16 @@ def hf():
     return _load(CLI_PATH, "hf_cli")
 
 
+@pytest.fixture(autouse=True)
+def _no_real_engine(hf, monkeypatch):
+    """No test here talks to a real container engine. The engines are asked through
+    hf._run; a test that needs an answer sets its own fake over this one."""
+    real = hf._run
+    monkeypatch.setattr(hf, "_run", lambda cmd, **kw: (
+        subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]}: not available in tests")
+        if cmd and cmd[0] in ("docker", "podman") else real(cmd, **kw)))
+
+
 @pytest.fixture(scope="module")
 def vanity():
     return _load(VANITY_PATH, "hf_vanity")
@@ -1089,7 +1099,7 @@ def test_passphrase_owned_by_the_tor_subuid_is_read_through_podman_unshare(
     f, calls = _unreadable_passphrase(hf, monkeypatch, tmp_path)
     args = type("A", (), {"passphrase_file": str(f)})()
     assert hf._passphrase(args) == "s3cret"
-    assert calls == [["podman", "unshare", "cat", "--", str(f)]]
+    assert ["podman", "unshare", "cat", "--", str(f)] in calls
 
 
 @pytest.mark.parametrize("kw", [
@@ -1121,7 +1131,7 @@ def test_unseal_keys_reads_the_readme_passphrase_file_form(hf, monkeypatch, tmp_
     rc = hf.main(["unseal-keys", "--keys", str(keys), "--name", "myapp",
                   "--passphrase-file", str(f), "--json"])
     assert rc == 0 and seen["input"] == "s3cret\n"
-    assert calls == [["podman", "unshare", "cat", "--", str(f)]]
+    assert ["podman", "unshare", "cat", "--", str(f)] in calls
 
 
 def _restart_checks(hf, monkeypatch, capsys, tmp_path, policy, engine,
@@ -1533,48 +1543,161 @@ def test_show_not_published_yet_is_a_plain_line_without_json(hf, tmp_path, capsy
 # commands that run the image against an existing key directory: which engine
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _keys_owned_by(hf, monkeypatch, tmp_path, uid, *, podman=True, subuids=(100000, 65536)):
-    keys = tmp_path / "keys"
-    (keys / "myapp").mkdir(parents=True)
+def _keys_setup(hf, monkeypatch, tmp_path, *, owner=1000, installed=("docker", "podman"),
+                containers=None, docker_rootless=False, subuids=((100000, 65536),)):
+    """A key directory owned by uid `owner`; `containers` is {engine: {id: mount source}},
+    what each engine's `ps -a` lists and what each mounts ("KEYS" is the key directory)."""
+    (tmp_path / "keys" / "myapp").mkdir(parents=True, exist_ok=True)
+    keys = (tmp_path / "keys").resolve()
     real = os.lstat
     monkeypatch.setattr(hf.os, "lstat", lambda p, **kw: type("S", (), {
-        "st_uid": uid})() if Path(p) == keys / "myapp" else real(p, **kw))
+        "st_uid": owner})() if Path(p) == keys / "myapp" else real(p, **kw))
     monkeypatch.setattr(hf, "_engine", lambda: "docker")
     monkeypatch.delenv("HIDDENFORGE_ENGINE", raising=False)
-    monkeypatch.setattr(hf.shutil, "which", lambda n: "/usr/bin/podman" if podman else None)
-    monkeypatch.setattr(hf, "_own_subuid_range", lambda: subuids)
-    return keys
+    monkeypatch.setattr(hf.shutil, "which",
+                        lambda n: f"/usr/bin/{n}" if n in installed else None)
+    monkeypatch.setattr(hf, "_own_subuid_ranges", lambda: list(subuids))
+    held = {e: {cid: (str(keys) if src == "KEYS" else src.replace("LINK", str(tmp_path / "link")))
+                for cid, src in cs.items()} for e, cs in (containers or {}).items()}
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        eng, rest = cmd[0], cmd[1:]
+        if rest[:3] == ["ps", "-a", "-q"]:
+            return subprocess.CompletedProcess(cmd, 0, "".join(
+                f"{cid}\n" for cid in held.get(eng, {})), "")
+        if rest[0] == "inspect" and "--format" in rest:
+            def mounts(cid):
+                return json.dumps([{"Type": "bind", "Source": held[eng][cid],
+                                    "Destination": "/x"}])
+            out = "".join(f"{cid}|{mounts(cid)}\n"
+                          for cid in rest[rest.index("{{.Id}}|{{json .Mounts}}") + 1:])
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        if cmd[:2] == ["docker", "info"]:
+            return subprocess.CompletedProcess(
+                cmd, 0, json.dumps(["name=seccomp"] + (["name=rootless"] if docker_rootless
+                                                       else [])), "")
+        return subprocess.CompletedProcess(cmd, 127, "", "")
+
+    monkeypatch.setattr(hf, "_run", run)
+    return keys, calls
 
 
-def test_keys_owned_by_the_users_subuid_use_podman(hf, monkeypatch, tmp_path, capsys):
-    keys = _keys_owned_by(hf, monkeypatch, tmp_path, 100099)
+def test_the_container_that_mounts_the_keys_names_the_engine(hf, monkeypatch, tmp_path, capsys):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=1000, containers={
+        "podman": {"c" * 64: "KEYS"}, "docker": {"d" * 64: "/other"}})
     assert hf._engine_for_keys(keys, "myapp") == "podman"
-    assert "rootless Podman" in capsys.readouterr().err
+    assert "mounted by a container in podman" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("uid, kw", [
-    (1000, {}),                        # the user's own files: Docker, as before
-    (99999, {}), (165536, {}),         # just outside the subuid range
-    (100099, {"podman": False}),       # no podman to hand it to
-    (100099, {"subuids": None}),       # no /etc/subuid entry
-])
-def test_other_key_directories_keep_the_default_engine(hf, monkeypatch, tmp_path, capsys,
-                                                       uid, kw):
-    keys = _keys_owned_by(hf, monkeypatch, tmp_path, uid, **kw)
+def test_rootless_docker_keys_stay_with_docker(hf, monkeypatch, tmp_path, capsys):
+    """Rootless Docker writes files owned by the user's subuids too: a Docker
+    container mounting the directory settles it, whoever owns the files."""
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=100099, docker_rootless=True,
+                          containers={"docker": {"d" * 64: "KEYS"}})
     assert hf._engine_for_keys(keys, "myapp") == "docker"
     assert capsys.readouterr().err == ""
 
 
+def test_a_stopped_container_still_counts(hf, monkeypatch, tmp_path):
+    """unseal-keys is run with the service stopped; `ps -a` is what is asked."""
+    keys, calls = _keys_setup(hf, monkeypatch, tmp_path,
+                              containers={"podman": {"p" * 64: "KEYS"}})
+    assert hf._engine_for_keys(keys, "myapp") == "podman"
+    assert ["podman", "ps", "-a", "-q", "--no-trunc"] in calls
+
+
+def test_one_container_listed_by_both_clis_keeps_the_default_engine(
+        hf, monkeypatch, tmp_path, capsys):
+    """Docker's CLI on Podman's socket lists Podman's containers; it can run them."""
+    same = {"p" * 64: "KEYS"}
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=100099,
+                          containers={"docker": same, "podman": same})
+    assert hf._engine_for_keys(keys, "myapp") == "docker"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_mount_that_is_a_symlink_to_the_keys_counts(hf, monkeypatch, tmp_path):
+    (tmp_path / "keys" / "myapp").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "keys")
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, containers={"podman": {"p" * 64: "LINK"}})
+    assert hf._engine_for_keys(keys, "myapp") == "podman"
+
+
+def test_without_a_container_keys_owned_by_a_subuid_use_podman(hf, monkeypatch, tmp_path,
+                                                              capsys):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=100099)
+    assert hf._engine_for_keys(keys, "myapp") == "podman"
+    assert "rootless Podman" in capsys.readouterr().err
+
+
+def test_without_a_container_rootless_dockers_subuid_files_do_not_switch_engines(
+        hf, monkeypatch, tmp_path, capsys):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=100099, docker_rootless=True)
+    assert hf._engine_for_keys(keys, "myapp") == "docker"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_container_mounting_something_else_is_no_evidence(hf, monkeypatch, tmp_path):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=100099,
+                          containers={"docker": {"d" * 64: "/somewhere/else"}})
+    assert hf._engine_for_keys(keys, "myapp") == "podman"
+
+
+@pytest.mark.parametrize("uid, kw", [
+    (1000, {}),                                   # the user's own files: Docker, as before
+    (99999, {}), (165536, {}),                    # just outside the subuid range
+    (100099, {"installed": ("docker",)}),         # no podman to hand it to
+    (100099, {"subuids": ()}),                    # no subuid range known
+    (200005, {"subuids": ((100000, 65536),)}),    # outside the only range
+])
+def test_other_key_directories_keep_the_default_engine(hf, monkeypatch, tmp_path, capsys,
+                                                       uid, kw):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=uid, **kw)
+    assert hf._engine_for_keys(keys, "myapp") == "docker"
+    assert capsys.readouterr().err == ""
+
+
+def test_every_line_of_etc_subuid_for_the_user_counts(hf, monkeypatch, tmp_path):
+    import pwd
+    me = pwd.getpwuid(os.getuid()).pw_name
+    f = tmp_path / "subuid"
+    f.write_text(f"other:300000:65536\n{me}:100000:1000\n{os.getuid()}:500000:65536\n"
+                 "junk\n")
+    monkeypatch.setattr(hf, "SUBUID_FILE", str(f))
+    assert hf._own_subuid_ranges() == [(100000, 1000), (500000, 65536)]
+
+
+def test_without_etc_subuid_podmans_own_uid_map_is_asked(hf, monkeypatch, tmp_path):
+    monkeypatch.setattr(hf, "SUBUID_FILE", str(tmp_path / "absent"))
+    monkeypatch.setattr(hf.shutil, "which", lambda n: f"/usr/bin/{n}")
+    uid = os.getuid()
+    seen = []
+    uid_map = f"         0       {uid}          1\n         1     524288      65536\n"
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, uid_map, "")
+
+    monkeypatch.setattr(hf, "_run", run)
+    assert hf._own_subuid_ranges() == [(524288, 65536)]
+    assert seen == [["podman", "unshare", "cat", "/proc/self/uid_map"]]
+
+
 def test_a_pinned_engine_beats_the_key_directory_owner(hf, monkeypatch, tmp_path):
-    keys = _keys_owned_by(hf, monkeypatch, tmp_path, 100099)
+    keys, calls = _keys_setup(hf, monkeypatch, tmp_path, owner=100099,
+                              containers={"podman": {"p" * 64: "KEYS"}})
     monkeypatch.setenv("HIDDENFORGE_ENGINE", "docker")
     assert hf._engine_for_keys(keys, "myapp") == "docker"
+    assert calls == []
 
 
 def test_unseal_keys_runs_in_podman_for_a_podman_stacks_keys(hf, monkeypatch, tmp_path):
     """Run against rootful Docker, the image could not enter the subuid-owned
     directory and reported "no sealed key; nothing to do" for a sealed key."""
-    keys = _keys_owned_by(hf, monkeypatch, tmp_path, 100099)
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path,
+                          containers={"podman": {"p" * 64: "KEYS"}})
     pp = tmp_path / "pp"
     pp.write_text("s3cret\n")
     seen = {}
@@ -1588,6 +1711,23 @@ def test_unseal_keys_runs_in_podman_for_a_podman_stacks_keys(hf, monkeypatch, tm
     assert hf.main(["unseal-keys", "--keys", str(keys), "--name", "myapp",
                     "--passphrase-file", str(pp), "--json"]) == 0
     assert seen["cmd"][0] == "podman"
+
+
+def test_client_auth_follows_rootless_dockers_container_not_the_file_owner(
+        hf, monkeypatch, tmp_path):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, owner=100099, docker_rootless=True,
+                          containers={"docker": {"d" * 64: "KEYS"}})
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(
+            {"ok": True, "exit_code": 0, "clients": []}) + "\n", "")
+
+    monkeypatch.setattr(hf.subprocess, "run", fake_run)
+    assert hf.main(["client-auth", "list", "--keys", str(keys), "--name", "myapp",
+                    "--json"]) == 0
+    assert seen["cmd"][0] == "docker"
 
 
 def test_every_option_of_every_command_has_help_text(hf):
