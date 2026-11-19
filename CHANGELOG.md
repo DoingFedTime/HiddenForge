@@ -15,8 +15,10 @@ OpenSSL moves from 3.5.9-r1 to 3.5.9-r2, the offline setup wizard is easier to
 use on small screens and with a keyboard, and the command line is fixed in the
 places a first-time user on Podman hit trouble. Pull and recreate: compose
 files, keys and the address stay as they are. The wizard still writes the same
-files as `hiddenforge setup` for the same answers; `deploy.sh` and `README.txt`
-read a little differently (see below), and the compose file is unchanged.
+files as `hiddenforge setup` for the same answers (except `output_dir` in
+`hiddenforge.json`: an absolute path from the command, the typed folder name in
+the wizard); `deploy.sh` and `README.txt` read a little differently (see below),
+and the compose file is unchanged.
 
 ### Dependencies
 
@@ -91,10 +93,58 @@ read a little differently (see below), and the compose file is unchanged.
   message says to install OpenSSL 3.5 only when that is what is missing, and the
   closing line names the half you accepted.
 - **Every option has a help line** in `--help`; `setup`, `vanity`, `backup` and
-  others had many with none.
+  others had many with none. The same holds inside the image: `<command> --help`
+  printed only a usage line and now gives each option its help line.
+- **`doctor` fails a stack its container cannot use.** It said PASS over a key
+  directory the container's tor user could not enter, and over a container the
+  engine reported unhealthy. It now fails both (an engine that is still starting
+  is a warning) and says to run `chmod 751` on the directory.
+- **`doctor` and `status` read the keys the container mounts.** Run from another
+  folder with `--container`, as the "several stacks" error advises, they looked
+  for `./tor-keys` there and failed. Without `--keys` they take the host side of
+  the container's own mount and say which directory they read; the failure for a
+  missing directory says to pass `--keys`. The advice to run `doctor --keys-only`
+  in the container said `docker exec` under Podman; it names the engine in use.
+- **`vanity` prints plain text without `--json`.** The generator was asked for
+  JSON either way, so a person got a raw document. With `--force` the previous
+  key set's new location is named, and with `--json` the `archived` path is a
+  path on this host like the others. `vanity --bench` no longer creates or
+  mounts a key directory (it left an empty `./tor-keys`).
+- **`unseal-keys` says when the image is too old.** Against an image from before
+  key encryption at rest it said "the image produced no JSON (rc=1)"; it now says
+  the image does not have the command and that 3.0.0 or later is needed.
+- **`setup`'s address and ready commands follow `--keys`.** `address_command` and
+  `ready_command` in `hiddenforge.json`, and the `show` line `setup` prints, named
+  no key directory; they add `--keys` when it is not `./tor-keys`.
+
+### In the image
+
+- **`docker run <image> --help`, or a command the image does not have, no longer
+  starts Tor.** The entrypoint treated any argument it did not know as "boot",
+  so `--help` or `status` (which runs on the host) started a whole Tor daemon and
+  printed nothing. With no argument it still runs the service. `--help` prints the
+  command list and exits 0; an unknown command is refused with exit 2 (a host-only
+  one says it runs on the host).
 
 ### Generated files
 
+- **A re-run of `deploy.sh` no longer locks the container out of its keys.** It
+  set the key directory to 0700 every time. The container's tor user (uid 100) is
+  another user to the host user who owns the directory, so on a live stack the
+  second run left Tor unable to open its keys: nothing published, the container
+  unhealthy, `status` not ready, while `doctor` said PASS. The directory is now
+  0751, the mode the container sets itself (no-root mode, where the directory
+  belongs to tor, keeps 0700). A stack that was already locked out recovers when
+  `deploy.sh` is run once more, without a restart.
+- **`deploy.sh` checks for `compose.yml` first.** A missing file used to be found
+  after `tor-keys` had been created. It now says where the file goes and creates
+  nothing.
+- **`README.txt` says how to uninstall.** The compose `down` command (under
+  Podman, the tool that started the stack, since Docker Compose and podman-compose
+  name containers differently), a warning that deleting the key directory loses
+  the address for ever and to back it up first, and the command that can delete it
+  (`sudo` under Docker; `podman unshare` under rootless Podman, where the keys
+  belong to a subordinate uid). The README has the same section.
 - **`deploy.sh` says only what is true.** It printed "Persisted to: ./tor-keys/NAME.onion"
   before that file exists (Tor writes it once the service is reachable); it now says
   it appears then. Under Podman it also said "read it with the exec command above"
@@ -121,7 +171,14 @@ read a little differently (see below), and the compose file is unchanged.
   one-off check.
 - The quick start and docs/INTEGRATION.md put your `compose.yml` in the output
   folder and run the commands from there, as `setup` does.
-- The quick start no longer says `MYAPP` appears twice in `docker-compose.yml`.
+- The quick start no longer says `MYAPP` appears twice in `docker-compose.yml`;
+  nor do the comments at the top of `docker-compose.yml` and `podman-compose.yml`.
+- The quick start and docs/INTEGRATION.md give the right path to `show --keys`
+  after `deploy.sh` (which changes into its folder), and the unseal-keys text no
+  longer tells you to edit the generated fragment: write it again with
+  `setup --force`.
+- signatures/README.md no longer offers `pqsign` as a verifier to install: OpenSSL
+  3.5 or later, or `hiddenforge verify-image`.
 
 ### Setup wizard
 
@@ -146,6 +203,20 @@ read a little differently (see below), and the compose file is unchanged.
 - **The remove button stays level with the inputs.** It was a fixed distance from
   the top of its row; a label that wrapped, a message under a field or a larger
   font moved the inputs and not the button.
+- **Each field says what it is.** Under the onion port (the port visitors use,
+  normally 80), the backend host (your app's service name in your compose file)
+  and the backend port (the port the app listens on in its container), and in
+  step 4 for every path. A first-time user had typed the app's ports as onion
+  ports. Step 2 no longer calls Podman "Recommended" while Docker is selected;
+  step 3 is "Extra hardening (optional)" without terms like capabilities, uid:gid
+  or AES-256-GCM, and does not name `deploy.sh` before it is introduced.
+- **Step 5 says what to do next:** where compose.yml goes, that the backend must
+  be on the `tor-internal` network with no ports, how long the address takes, how
+  to read it again, to back up the keys, and how to uninstall (with the warning).
+  The check of the page itself is one command that compares its SHA-256 with the
+  release tag; `signatures/` holds the image digest, not a hash of the page.
+- **The footer no longer claims byte-identical output**, which `output_dir` in
+  `hiddenforge.json` contradicts.
 - **Reduced motion is respected.** With "reduce motion" set in the system, the
   header text appears at once and the fade-in and hover movement are off.
 
