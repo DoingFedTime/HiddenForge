@@ -1441,26 +1441,60 @@ def test_doctor_passes_when_torrc_is_complete(hf, tmp_path, capsys, monkeypatch)
     assert doc["ok"] is True
 
 
+def _vanity_run(hf, monkeypatch, keys, out, err=""):
+    monkeypatch.setattr(hf, "_engine", lambda: "docker")
+    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 0, out, err))
+    return hf.main(["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(keys)])
+
+
 def test_vanity_without_json_reports_host_paths(hf, monkeypatch, tmp_path, capsys):
-    """The generator names its files as the container sees them (/keys/...)."""
+    """The generator names its files as the container sees them (/keys/...), and a
+    path with a space in it is quoted so it can be pasted into a shell."""
     keys = tmp_path / "my keys"
     keys.mkdir()
     out = ("Found hfabc.onion\n"
            "Wrote /keys/vt/hs_ed25519_secret_key (secret, mode 0600)\n"
            "Back up /keys/vt - losing it loses the address permanently.\n"
            "see /var/keys/x and /keys2/y untouched")
-    monkeypatch.setattr(hf, "_engine", lambda: "docker")
-    monkeypatch.setattr(hf.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
-        cmd, 0, out, "error: /keys/vt already exists"))
-    rc = hf.main(["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(keys)])
+    rc = _vanity_run(hf, monkeypatch, keys, out, "error: /keys/vt already exists")
     cap = capsys.readouterr()
     real = str(keys.resolve())
     assert rc == 0
-    assert f"Wrote {real}/vt/hs_ed25519_secret_key (secret, mode 0600)" in cap.out
-    assert f"Back up {real}/vt - losing" in cap.out
+    assert f"Wrote '{real}/vt/hs_ed25519_secret_key' (secret, mode 0600)" in cap.out
+    assert f"Back up '{real}/vt' - losing" in cap.out
     assert "/var/keys/x and /keys2/y untouched" in cap.out
-    assert f"error: {real}/vt already exists" in cap.err
+    assert f"error: '{real}/vt' already exists" in cap.err
     assert "{" not in cap.out
+
+
+def test_vanity_rewrites_only_paths_that_start_with_keys_slash(hf, monkeypatch, tmp_path,
+                                                              capsys):
+    keys = tmp_path / "k"
+    keys.mkdir()
+    out = ("the /keys volume, /keys, a/keys/b, ./keys/c, /keys/e.\n"
+           "/keys/f/hostname: ok; (/keys/g)")
+    _vanity_run(hf, monkeypatch, keys, out)
+    real = str(keys.resolve())
+    text = capsys.readouterr().out
+    assert text.splitlines()[0] == (
+        f"the /keys volume, /keys, a/keys/b, ./keys/c, {real}/e.")
+    assert text.splitlines()[1] == f"{real}/f/hostname: ok; ({real}/g)"
+
+
+def test_vanity_runs_in_the_engine_that_holds_the_keys_container(hf, monkeypatch, tmp_path):
+    keys, _ = _keys_setup(hf, monkeypatch, tmp_path, containers={"podman": {"p" * 64: "KEYS"}})
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(
+            {"ok": True, "exit_code": 0, "key_path": "/keys/vt/hs_ed25519_secret_key"}) + "\n", "")
+
+    monkeypatch.setattr(hf.subprocess, "run", fake_run)
+    assert hf.main(["vanity", "--prefix", "hf", "--name", "vt", "--keys", str(keys),
+                    "--json"]) == 0
+    assert seen["cmd"][:2] == ["podman", "run"]
 
 
 @pytest.mark.parametrize("argv", [

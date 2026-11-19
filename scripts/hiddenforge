@@ -758,7 +758,7 @@ def cmd_show(args) -> int:
         # rather than reporting an empty volume.
         return _fail(args, EXIT_USAGE, keys=str(keys),
                      error=f"cannot enumerate services in {keys} (the key volume "
-                                 "is 0751, traverse-only); pass --name <service>")
+                           "is 0751, traverse-only); pass --name <service>")
 
     inconsistent = [e for e in entries if e["source"] == "inconsistent"]
     if inconsistent:
@@ -2486,6 +2486,10 @@ def _unmountable(keys: Path) -> str | None:
 
 
 CLIENT_RE = re.compile(r"[a-z0-9_][a-z0-9_-]{0,62}")
+# A path under the container's /keys, as the generator prints one: it starts a word
+# (no path or word character before it) and ends in a name character, not the
+# full stop of a sentence.
+CONTAINER_KEYS_PATH_RE = re.compile(r"(?<![\w/.-])/keys/([\w./-]*[\w/-])")
 
 
 SUBUID_FILE = "/etc/subuid"
@@ -2633,7 +2637,7 @@ def cmd_client_auth(args) -> int:
     eng = _engine_for_keys(keys, args.name)
     if eng is None:
         return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
-                                           "client-auth runs inside the image")
+                                             "client-auth runs inside the image")
     inner = ["client-auth", args.op, "--name", args.name, "--json"]
     if args.client:
         inner += ["--client", args.client]
@@ -2720,7 +2724,7 @@ def cmd_unseal_keys(args) -> int:
     eng = _engine_for_keys(keys, args.name)
     if eng is None:
         return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
-                                           "unseal-keys runs inside the image")
+                                             "unseal-keys runs inside the image")
     cmd = [eng, "run", "--rm", "-i", "--network", "none", "--read-only",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
            "--user", "100:101", "-v", f"{keys}:/var/lib/tor/hidden_service",
@@ -2779,12 +2783,12 @@ def cmd_vanity(args) -> int:
     if (target.exists() or target.is_symlink()) and not args.force:
         return _fail(args, EXIT_USAGE, name=args.name, key_dir=str(target),
                      error=f"{target} already exists; pass --force to archive it "
-                               "and generate a new address")
+                           "and generate a new address")
 
-    eng = _engine()
+    eng = _engine_for_keys(keys, args.name)
     if eng is None:
         return _fail(args, EXIT_USAGE, error="neither docker nor podman found on PATH; "
-                                           "vanity runs the generator inside the image")
+                                             "vanity runs the generator inside the image")
 
     inner = ["vanity", "--prefix", args.prefix,
              "--name", args.name, "--out", "/keys", "--json"]
@@ -2822,9 +2826,13 @@ def cmd_vanity(args) -> int:
         sys.stdout.write(json.dumps(doc, sort_keys=True) + "\n")
         return proc.returncode
     # The generator names its files as the container sees them (/keys/<name>/...);
-    # a person at the terminal needs the paths of the key directory on this host.
+    # a person at the terminal needs the paths of the key directory on this host,
+    # quoted the way a shell takes them: the directory may have a space in it. Only
+    # a path that starts with exactly /keys/ is one of those: not /var/keys/x, not
+    # /keys2/y, and not the bare word.
     def host_paths(text: str) -> str:
-        return re.sub(r"(?<!\S)/keys(?=/|\s|$)", lambda _: str(keys), text)
+        return CONTAINER_KEYS_PATH_RE.sub(
+            lambda m: shlex.quote(str(keys / m.group(1))), text)
 
     if out:
         print(host_paths(out))
@@ -3426,7 +3434,7 @@ def cmd_restore(args) -> int:
                     return _fail(args, EXIT_FAIL, input=str(src), keys=str(keys),
                                  tool=tool, conflicts=conflicts,
                                  error="refusing to overwrite existing key files; "
-                                           "pass --force")
+                                       "pass --force")
                 if conflicts:
                     # Unique archive dir, and create the parent of each nested
                     # conflict: key files live under <name>/, so archiving
