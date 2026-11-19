@@ -11,10 +11,12 @@ image of its own: its changes ship with 2.1.0.
 
 ## [3.0.2] - 2026-11-19
 
-OpenSSL moves from 3.5.9-r1 to 3.5.9-r2, and the offline setup wizard is
-easier to use on small screens and with a keyboard. Pull and recreate: compose
-files, keys and the address stay as they are. The wizard writes the same files
-as before for the same answers.
+OpenSSL moves from 3.5.9-r1 to 3.5.9-r2, the offline setup wizard is easier to
+use on small screens and with a keyboard, and the command line is fixed in the
+places a first-time user on Podman hit trouble. Pull and recreate: compose
+files, keys and the address stay as they are. The wizard still writes the same
+files as `hiddenforge setup` for the same answers; `deploy.sh` and `README.txt`
+read a little differently (see below), and the compose file is unchanged.
 
 ### Dependencies
 
@@ -35,6 +37,54 @@ as before for the same answers.
   build of `zlib` 1.4-r0 under the same name and version as Alpine's, which
   the image keeps using: Alpine's repository is tagged `@alpine` in the
   Dockerfile and only `zlib` and `zlib-dev` are installed from it.
+
+### Command line
+
+- **`doctor` passes a Podman stack.** It decided whether AppArmor applies by asking
+  the Docker CLI, which on Podman's Docker-compatible socket says "apparmor" even
+  where Podman has no profile to apply. A stack made by `setup --runtime podman`
+  failed the AppArmor check. Podman is now asked directly (`podman info`); if it
+  cannot be asked, the check warns instead of failing.
+- **`status`, `show` and `doctor` report the right stack.** With several compose
+  projects each running a `tor` service, the first match was used, and it could be
+  another stack. The project of the current directory (or `COMPOSE_PROJECT_NAME`)
+  is preferred. If that does not settle it, the command stops, lists the
+  candidates and says to pass `--container <name>`.
+- **They also look in Podman.** Without `DOCKER_HOST` pointing at Podman's socket
+  they asked only the rootful Docker engine and reported nothing, or somebody
+  else's `tor`. Docker and Podman are both asked now, and the CLI says which one
+  it used. `HIDDENFORGE_ENGINE=docker|podman` still pins one.
+- **`unseal-keys` and `client-auth` use Podman for a Podman stack's keys.** Run
+  against Docker, `unseal-keys` could not enter the key directory and said "no
+  sealed key; nothing to do" for a key that was sealed. A key directory owned by
+  the user's subordinate uids is a rootless Podman one.
+- **The passphrase file of `--no-root --encrypt-keys` under rootless Podman can be
+  read by its owner.** `deploy.sh` gives it to the tor user, so the host user got
+  "Permission denied" from `unseal-keys --passphrase-file ./key-passphrase.txt`.
+  The file stays 0600 and the tor user's; the CLI reads it through `podman unshare`.
+- **Plain output for a person.** `show`, `status` and `doctor` printed a JSON error
+  document when run without `--json`; they now print one `error:` line. `vanity`
+  without `--json` named files as `/keys/...`; it now gives the paths on this host.
+- **Every option has a help line** in `--help`; `setup`, `vanity`, `backup` and
+  others had many with none.
+
+### Generated files
+
+- **`deploy.sh` says only what is true.** It printed "Persisted to: ./tor-keys/NAME.onion"
+  before that file exists (Tor writes it once the service is reachable); it now says
+  it appears then. Under Podman it also said "read it with the exec command above"
+  with no command printed; it now prints the `hiddenforge show` command to run.
+- **Your own `compose.yml` goes next to the generated files.** `deploy.sh` and the
+  commands in `README.txt` read it from that folder, but nothing said so, and
+  `setup`'s "Next" steps named a `compose.yml` in the current directory. `README.txt`,
+  the wizard and the "Next" steps now say where it goes and run the commands from there.
+
+### Documentation
+
+- `verify-image` needs OpenSSL 3.5 or later, or `pqsign`, for the ML-DSA-65 check. On
+  an older OpenSSL the digest matches but the result is `NOT VERIFIED` and the exit
+  code is 1; README and docs/INTEGRATION.md now say so.
+- The quick start no longer says `MYAPP` appears twice in `docker-compose.yml`.
 
 ### Setup wizard
 
