@@ -314,8 +314,10 @@ MUTATIONS = [
     (
         "setup's README prints the key path unquoted inside a command",
         "scripts/hiddenforge",
-        "    # lines into a terminal. The prose lines show the value as typed.\n    keys_q = shlex.quote(keys_dir)",
-        "    # lines into a terminal. The prose lines show the value as typed.\n    keys_q = keys_dir",
+        "    # lines into a terminal. The prose lines show the value as typed.\n"
+        "    keys_q = shlex.quote(keys_dir)",
+        "    # lines into a terminal. The prose lines show the value as typed.\n"
+        "    keys_q = keys_dir",
         "tests/test_cli.py -k 'readme or descriptor'",
     ),
     (
