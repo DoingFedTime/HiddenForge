@@ -1113,8 +1113,14 @@ def _gpg(tmp_path, out, *args, member: str = "app/hs_ed25519_secret_key"):
     import subprocess
     home = tmp_path / "gnupg"
     home.mkdir(mode=0o700, exist_ok=True)
-    subprocess.run(["gpg", "--homedir", str(home), "--batch", "--yes", "-o", str(out), *args],
-                   input=_key_tar(member), check=True, capture_output=True)
+    try:
+        subprocess.run(["gpg", "--homedir", str(home), "--batch", "--yes", "-o", str(out), *args],
+                       input=_key_tar(member), check=True, capture_output=True)
+    finally:
+        # gpg starts a gpg-agent (and scdaemon) in this home; stop it, or it
+        # outlives the test's temporary folder.
+        subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"],
+                       capture_output=True, check=False)
     return out
 
 
