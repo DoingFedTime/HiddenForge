@@ -25,7 +25,10 @@ Needs openssl and gpg on the host. Network: only `fetch`.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -50,6 +53,19 @@ TOR_FPRS = {
     "1C1BC007A9F607AA8152C040BEA7B180B1491921",
     "2133BC600AB133E1D826D173FE43009C4607B1FB",
 }
+
+
+@contextlib.contextmanager
+def _gpg_home() -> Iterator[str]:
+    """A throwaway GNUPGHOME. Even `gpg --import` starts a gpg-agent and an
+    scdaemon in it, and they outlive the folder unless told to stop, so they are
+    stopped before the folder is deleted."""
+    with tempfile.TemporaryDirectory() as home:
+        try:
+            yield home
+        finally:
+            subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"],
+                           capture_output=True, check=False)
 
 
 def member_bytes(tar: tarfile.TarFile, member: tarfile.TarInfo | str) -> bytes:
@@ -172,7 +188,7 @@ def verify(inputs: Path) -> int:
             print(f"ok   {repo}/{arch}: {len(pkgs)} packages match the signed index")
     # 4. tor
     tor = inputs / "tor"
-    with tempfile.TemporaryDirectory() as home:
+    with _gpg_home() as home:
         env = {**os.environ, "GNUPGHOME": home}
         subprocess.run(
             ["gpg", "-q", "--import", str(SIG / "tor-release-keys.gpg")],
