@@ -169,7 +169,7 @@ services:
     #   b) Configure your backend to listen on port >= 1024 (e.g. 8080) and
     #      update the *_TOR_SERVICE_HOSTS mapping accordingly: "80:web:8080"
     # Example backend, pinned by digest; use your own pinned image.
-    image: docker.io/library/nginx:alpine@sha256:713fc2ebfd92e8217db451477182ee91944b123d2b1ee9fd5a8c6e91ca6c3a11
+    image: docker.io/library/nginx:alpine@sha256:b50897d5c7b1aa08067c3d90c5e8b3e47ec4e3c91c91446f67820228f7b41e34
     restart: always                  # see the tor service: Podman reboots
     cap_drop:
       - ALL
