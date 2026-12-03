@@ -6,7 +6,9 @@ services:
     image: nginx:alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     restart: unless-stopped
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]
+    # NET_BIND_SERVICE: nginx binds port 80. Docker lets a container bind low
+    # ports without it; rootless Podman does not.
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, NET_BIND_SERVICE]
     security_opt:
       - no-new-privileges:true
     read_only: true

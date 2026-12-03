@@ -4,7 +4,7 @@ This is the in-repo threat model. It is deliberately concrete: every control
 names where it lives in the code, and every limit says what it does not cover.
 The wiki's Security Model page is the prose companion; this is the engineering
 one. Last checked against release 3.0.0 on 2026-11-09; the image-verification and
-release-signing text was updated on 2026-12-03 for the unreleased 3.0.2. In 3.0 the runtime is the
+release-signing text was updated on 2026-12-03 for 3.0.2. In 3.0 the runtime is the
 Rust crate `hiddenforge-rs/`; the 2.x Python sources (`entrypoint.py`,
 `healthcheck.py`, `vanity.py`) stay in the repository only as the reference the
 crate is tested against, and do not ship.
@@ -331,8 +331,8 @@ moves to Tor Project's signing keys, which a Tor user already trusts.
 ### The release-signing key
 
 3.0.0 and 3.0.1 were released with the ML-DSA-65 key, and an ML-DSA-87
-signature was later added over the 3.0.1 digest. 3.0.2 (not yet released) will
-be signed with both keys, and later releases with ML-DSA-87 only (see
+signature was later added over the 3.0.1 digest. 3.0.2 is signed with both
+keys, and later releases will be signed with ML-DSA-87 only (see
 [SECURITY.md](../SECURITY.md#release-signing-keys)). The hardware (SSH-FIDO2)
 half of the hybrid signature is not available for 3.0.x, and `verify-image`
 reports the result as `complete: false`, as for 2.1.x. The keys are kept as

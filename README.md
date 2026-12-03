@@ -1,6 +1,6 @@
 # HiddenForge
 
-**Latest release: [3.0.1](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.1).**
+**Latest release: [3.0.2](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.2).**
 
 I run my own services as onion services, and I wanted one container that gets
 the Tor side right and that anyone can check: pinned inputs, signed releases and
@@ -369,10 +369,9 @@ The files are in `signatures/`.
 
 The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
 **ML-DSA-87** (category 5, the parameter set NSA's CNSA 2.0 requires for
-signatures). 3.0.1 was released with ML-DSA-65; an ML-DSA-87 signature over the
-same 3.0.1 digest has since been added beside it, with no change to the image.
-The next release carries both, and the releases after it ML-DSA-87 only;
-verifying those later releases needs the CLI from 3.0.2 or later (see
+signatures). 3.0.2 is signed with both. 3.0.1 was released with ML-DSA-65; an
+ML-DSA-87 signature over the same 3.0.1 digest was added later, with no change
+to the image. Releases after 3.0.2 will carry ML-DSA-87 only; verifying them needs the CLI from 3.0.2 or later (see
 [SECURITY.md](SECURITY.md#release-signing-keys)). The signing keys are files on
 the maintainer's workstation, which is why the reproducible build below is the
 second check. There is no hardware
@@ -447,9 +446,9 @@ serves the base and builder images and refuses anonymous pulls.
 
 ```bash
 docker login dhi.io
-git clone --branch v3.0.1 https://sambent.dev/sam/HiddenForge.git hf && cd hf
+git clone --branch v3.0.2 https://sambent.dev/sam/HiddenForge.git hf && cd hf
 python3 scripts/build_inputs.py fetch \
-  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.1/hiddenforge-inputs-3.0.1.tar ./inputs
+  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.2/hiddenforge-inputs-3.0.2.tar ./inputs
 docker buildx create --name hf-repro --driver docker-container \
   --driver-opt image=moby/buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
 docker buildx build --builder hf-repro --no-cache --provenance=false \

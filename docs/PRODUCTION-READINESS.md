@@ -3,8 +3,8 @@
 What was checked on 3.0.0, how, and what each check showed. It covers tag
 `v3.0.0` and the image built from it, whose index digest is
 `sha256:5024c341017525b404882e4501c0181eeaddefa3ebab791129a4bb8c893b895b`. This
-record is for 3.0.0 only. It has not been redone for 3.0.1, nor for the
-unreleased 3.0.2, whose image and CLI differ; none of the results below is
+record is for 3.0.0 only. It has not been redone for 3.0.1, nor for
+3.0.2, whose image and CLI differ; none of the results below is
 claimed for either. Everything below was measured on that image
 on 2026-11-15 unless a row says otherwise. A sentence here is not evidence: the automatable rows are produced as raw output by
 `scripts/collect_evidence.py` (see `signatures/README.md`), and the rest give the

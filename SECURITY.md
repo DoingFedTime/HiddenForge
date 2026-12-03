@@ -109,12 +109,11 @@ What 3.0.x does not have, so that nobody assumes it does:
 
 | Key | Algorithm | Signs | Public key (SHA-256 of the file) |
 |---|---|---|---|
-| `signatures/sambent-mldsa87.pub` | ML-DSA-87 (FIPS 204, category 5) | added over the 3.0.1 digest; 3.0.2 (unreleased) and later | `cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0` |
+| `signatures/sambent-mldsa87.pub` | ML-DSA-87 (FIPS 204, category 5) | 3.0.2 and later; also added over the 3.0.1 digest | `cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0` |
 | `signatures/sambent-mldsa.pub` | ML-DSA-65 (FIPS 204, category 3) | 2.0.4 to 3.0.2 | `4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22` |
 | `signatures/allowed-signers` | SSH-FIDO2 (hardware key) | 2.0.4 and earlier | see `signatures/README.md` |
 
-The ML-DSA signature moves from ML-DSA-65 to ML-DSA-87. 3.0.2 is not released
-yet; steps 2 and 3 describe how it and later releases will be signed:
+The ML-DSA signature moves from ML-DSA-65 to ML-DSA-87:
 
 1. **3.0.1** was released with ML-DSA-65. An ML-DSA-87 signature over the same
    digest was added afterwards (`hiddenforge.digest.mldsa87`); the image did not
@@ -124,7 +123,7 @@ yet; steps 2 and 3 describe how it and later releases will be signed:
 3. **3.0.3 and later** are signed with ML-DSA-87 only. ML-DSA-65 signatures stop
    being produced, and verifying those releases needs the 3.0.2 CLI or later.
 
-The CLI from 3.0.2 (on the development branch until then) checks every ML-DSA signature in the set and requires the
+The CLI from 3.0.2 checks every ML-DSA signature in the set and requires the
 ML-DSA-87 one. It accepts ML-DSA-65 alone only for releases made before the
 cutover: their digests (2.0.4 to 3.0.1) are listed in `scripts/hiddenforge`.
 For any other digest, a set without the ML-DSA-87 signature is refused, so

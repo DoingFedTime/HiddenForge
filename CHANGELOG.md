@@ -2,15 +2,16 @@
 
 All notable changes to HiddenForge are documented here.
 
-The latest release is **3.0.1**; its image digest and signatures are in
+The latest release is **3.0.2**; its image digest and signatures are in
 `signatures/` on master (a release's signatures are committed after its tag).
-3.0.1 was released with ML-DSA-65, as 3.0.0 and 2.1.x were; an ML-DSA-87
-signature over its digest was added later. 3.0.2 below is not released yet.
+3.0.2 is signed with ML-DSA-65 and ML-DSA-87. 3.0.1 was released with
+ML-DSA-65, as 3.0.0 and 2.1.x were; an ML-DSA-87 signature over its digest was
+added later.
 `v2.0.5` is a git tag with no image of its own: its changes ship with 2.1.0.
 
 ---
 
-## [3.0.2] - unreleased
+## [3.0.2] - 2026-12-03
 
 OpenSSL moves from 3.5.9-r1 to 3.5.10, Tor from 0.4.9.17 to 0.4.9.18, the offline setup wizard is easier to
 use on small screens and with a keyboard, and the command line is fixed in the
@@ -229,6 +230,10 @@ and the compose file is unchanged.
 
 ### Documentation
 
+- The demo backend (`examples/demo/app.yml`) gains `NET_BIND_SERVICE`. Without
+  it nginx could not bind port 80 under rootless Podman and exited, so a stack
+  made with `setup --runtime podman` published an address that served
+  nothing. Docker lets a container bind low ports without it.
 - `verify-image` needs OpenSSL 3.5 or later for the ML-DSA checks. On an older
   OpenSSL the digest matches but the result is `NOT VERIFIED` and the exit code is
   1. README and docs/INTEGRATION.md say so, say to run the CLI from a clone of the
