@@ -399,18 +399,21 @@ hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --json
 
 Resolves the registry digest with `skopeo` (no pull), compares it to
 `signatures/hiddenforge.digest`, and verifies both halves of the hybrid
-signature over that digest: SSH-FIDO2 (YubiKey, via `ssh-keygen`) and ML-DSA-65
-(post-quantum, via OpenSSL 3.5 or later). The digest file is read once and the same bytes feed every check.
+signature over that digest: SSH-FIDO2 (YubiKey, via `ssh-keygen`) and ML-DSA
+(post-quantum, via OpenSSL 3.5 or later). Every ML-DSA signature in the set must
+verify, and ML-DSA-87 is required except for releases made before it was
+introduced (3.0.1 and earlier, listed by digest in the CLI), which may carry
+ML-DSA-65 alone. The digest file is read once and the same bytes feed every check.
 
 **The trust anchor is pinned in the CLI**, not read from the signature
 directory: the release signer keys (`PINNED_ALLOWED_SIGNERS`) and the SHA-256 of
-the ML-DSA public key (`PINNED_MLDSA_PUB_SHA256`). A signature directory whose
+the ML-DSA public keys (`PINNED_MLDSA87_PUB_SHA256`, `PINNED_MLDSA_PUB_SHA256`). A signature directory whose
 keys have been replaced fails, however valid the replaced signatures are. To
 verify an image signed by someone else, name their keys explicitly with
 `--allowed-signers FILE` and/or `--mldsa-pub FILE`; the result then says
 `"trust_anchor": "operator-supplied"`.
 
-ML-DSA-65 needs **OpenSSL 3.5 or later** on the machine that runs the command. On
+ML-DSA needs **OpenSSL 3.5 or later** on the machine that runs the command. On
 an older OpenSSL (Ubuntu 24.04 has 3.0) the registry digest still matches the
 signed digest (`"digest_match": true`), but the signature is unchecked, so the
 result is `NOT VERIFIED` with exit 1. The CLI is `scripts/hiddenforge` in a clone

@@ -5,8 +5,11 @@ Image digest: `sambent.dev/sam/hiddenforge@sha256:a267ae01f604b0c5a6a125972cb6d9
 The same index is served as `doingfedtime/hiddenforge@sha256:a267ae01f604b0c5a6a125972cb6d92ccfdb9a9f8e9240ab709108baafc09b76`
 on Docker Hub. It covers `linux/amd64` and `linux/arm64`.
 
-**What is signed:** 3.0.1 carries the **ML-DSA-65** signature
-(`hiddenforge.digest.mldsa`) only. There is no hardware **SSH-FIDO2** signature
+**What is signed:** 3.0.1 was released with the **ML-DSA-65** signature
+(`hiddenforge.digest.mldsa`). An **ML-DSA-87** signature over the same digest
+(`hiddenforge.digest.mldsa87`) was added afterwards, with no change to the image;
+the key moves from ML-DSA-65 to ML-DSA-87 as set out in
+[SECURITY.md](../SECURITY.md#release-signing-keys). There is no hardware **SSH-FIDO2** signature
 (`hiddenforge.digest.sig`) for this release. One may be added later over the same
 digest, which would not need a new image. `hiddenforge verify-image` refuses a
 release without it by default, and accepts with `--allow-pq-only`, reporting
@@ -17,6 +20,8 @@ release without it by default, and accepts with `--allow-pq-only`, reporting
 | File | What it is |
 |---|---|
 | `hiddenforge.digest` | The signed text: the 3.0.1 image index digest |
+| `hiddenforge.digest.mldsa87` | ML-DSA-87 signature over `hiddenforge.digest` |
+| `sambent-mldsa87.pub` | The maintainer's ML-DSA-87 public key (pinned in `scripts/hiddenforge`) |
 | `hiddenforge.digest.mldsa` | ML-DSA-65 signature over `hiddenforge.digest` |
 | `sambent-mldsa.pub` | The maintainer's ML-DSA-65 public key (pinned in `scripts/hiddenforge`) |
 | `allowed-signers` | Every SSH key that has signed a release, for `ssh-keygen -Y verify` |
@@ -49,6 +54,7 @@ The first commit listed is the one that added it. The digests are:
 
 | Release | Index digest | Signature |
 |---|---|---|
+| 3.0.1 | `sha256:a267ae01f604b0c5a6a125972cb6d92ccfdb9a9f8e9240ab709108baafc09b76` | ML-DSA-65; ML-DSA-87 added later; current (the files above) |
 | 3.0.0 | `sha256:5024c341017525b404882e4501c0181eeaddefa3ebab791129a4bb8c893b895b` | ML-DSA-65; superseded by 3.0.1 |
 | 2.1.6 | `sha256:1127470c84f461004dbca2f35e45c20e5fb669dddde05b13d433ce040692979c` | ML-DSA-65; superseded by 3.0.0 |
 | 2.1.5 | `sha256:6eb375ecdfd1c7fbbd08517308c15708668d890e81ced8729141190c57d24a1d` | ML-DSA-65; superseded by 2.1.6, see the CHANGELOG |
@@ -82,11 +88,20 @@ index, and that is expected, not a failure: reproduce with the same
 Signatures over that digest. No transparency log, no external service, nothing
 to phone home to:
 
-1. **ML-DSA-65** (FIPS 204, post-quantum): `hiddenforge.digest.mldsa`, made
-   with `pqsign`. Its files are a 16-byte header followed by the raw FIPS 204
-   key or signature, so stock OpenSSL 3.5 or later verifies them (older OpenSSL
-   has no ML-DSA):
+1. **ML-DSA-87 and ML-DSA-65** (FIPS 204, post-quantum):
+   `hiddenforge.digest.mldsa87` and `hiddenforge.digest.mldsa`, made with
+   `pqsign`. Their files are a 16-byte header followed by the raw FIPS 204 key
+   or signature, so stock OpenSSL 3.5 or later verifies them (older OpenSSL has
+   no ML-DSA):
    ```
+   # ML-DSA-87 with stock OpenSSL 3.5 or later
+   tail -c +17 sambent-mldsa87.pub > /tmp/mldsa87.key
+   tail -c +17 hiddenforge.digest.mldsa87 > /tmp/mldsa87.sig
+   { printf '\060\202\012\062\060\013\006\011\140\206\110\001\145\003\004\003\023\003\202\012\041\000'
+     cat /tmp/mldsa87.key; } > /tmp/mldsa87.der
+   openssl pkeyutl -verify -pubin -keyform DER -inkey /tmp/mldsa87.der \
+     -in hiddenforge.digest -sigfile /tmp/mldsa87.sig
+
    # ML-DSA-65 with stock OpenSSL 3.5 or later (strip pqsign's 16-byte headers,
    # wrap the raw key as a SubjectPublicKeyInfo, verify)
    tail -c +17 sambent-mldsa.pub > /tmp/mldsa.key
@@ -114,6 +129,7 @@ match these values, which are also pinned in `scripts/hiddenforge`:
 ```
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
                                  # SHA256:wL6piZbyXpTOzT7Z66f/Q+vegj0Ml0ZwVouGJ06+3Q0
+sha256sum sambent-mldsa87.pub    # cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0
 sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22
 ```
 
@@ -191,6 +207,13 @@ maintainer signs with a single per-identity key (currently `SHA256:wL6piZbyXpTOz
 `allowed-signers` retains every key that has ever signed a release, so older
 releases remain independently verifiable. A signing key changing without
 explanation is indistinguishable from a compromise, hence this note.
+
+## Post-quantum key: ML-DSA-65 to ML-DSA-87 (from 3.0.2)
+
+3.0.2 is signed with both ML-DSA keys; 3.0.3 and later with ML-DSA-87 only.
+The 3.0.2 CLI requires the ML-DSA-87 signature and accepts ML-DSA-65 alone only
+for 3.0.1 and earlier. The ML-DSA-65 key and its signatures stay here so those
+releases remain verifiable. Details: [SECURITY.md](../SECURITY.md#release-signing-keys).
 
 Nothing here depends on Sigstore (Fulcio, Rekor) or on cosign.
 

@@ -2,14 +2,15 @@
 
 All notable changes to HiddenForge are documented here.
 
-The latest release is **3.0.2**; its image digest and signatures are in
+The latest release is **3.0.1**; its image digest and signatures are in
 `signatures/` on master (a release's signatures are committed after its tag).
-3.0.2 is signed with ML-DSA-65 only, as 3.0.1, 3.0.0 and 2.1.x are. `v2.0.5` is a git tag with no
-image of its own: its changes ship with 2.1.0.
+3.0.1 was released with ML-DSA-65, as 3.0.0 and 2.1.x were; an ML-DSA-87
+signature over its digest was added later. 3.0.2 below is not released yet.
+`v2.0.5` is a git tag with no image of its own: its changes ship with 2.1.0.
 
 ---
 
-## [3.0.2] - 2026-11-19
+## [3.0.2] - unreleased
 
 OpenSSL moves from 3.5.9-r1 to 3.5.9-r2, the offline setup wizard is easier to
 use on small screens and with a keyboard, and the command line is fixed in the
@@ -39,6 +40,19 @@ and the compose file is unchanged.
   build of `zlib` 1.4-r0 under the same name and version as Alpine's, which
   the image keeps using: Alpine's repository is tagged `@alpine` in the
   Dockerfile and only `zlib` and `zlib-dev` are installed from it.
+
+### Release signing
+
+- **ML-DSA-87.** Releases are now signed with ML-DSA-87 (FIPS 204, security
+  category 5) as well as ML-DSA-65. 3.0.2 carries both; 3.0.3 and later carry
+  ML-DSA-87 only. An ML-DSA-87 signature over the 3.0.1 digest was added to
+  `signatures/` without a new image. The ML-DSA-65 files keep their names, so
+  the 3.0.1 CLI still verifies 3.0.2. See SECURITY.md, "Release signing keys".
+- **`verify-image` requires ML-DSA-87 for new releases.** It checks every
+  ML-DSA signature in the set, checks every key against its pin before verifying
+  anything, and accepts ML-DSA-65 alone only for the releases made before the
+  change (2.0.4 to 3.0.1, listed by digest). A newer release with its ML-DSA-87
+  files removed is refused.
 
 ### Command line
 

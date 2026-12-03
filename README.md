@@ -1,6 +1,6 @@
 # HiddenForge
 
-**Latest release: [3.0.2](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.2).**
+**Latest release: [3.0.1](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.1).**
 
 I run my own services as onion services, and I wanted one container that gets
 the Tor side right and that anyone can check: pinned inputs, signed releases and
@@ -310,7 +310,7 @@ just starts Tor. The full list of changes is in the [CHANGELOG](CHANGELOG.md).
 | Issue | Status |
 |---|---|
 | 2.1.1 shipped `/opt/hiddenforge` and `/usr/local/bin/tests` as mode 0644 | Fixed in 2.1.2 and later. Do not deploy 2.1.1 |
-| 3.0.x and 2.1.x have no hardware (SSH-FIDO2) signature | ML-DSA-65 only. `hiddenforge verify-image` needs `--allow-pq-only` and reports `complete: false` |
+| 3.0.x and 2.1.x have no hardware (SSH-FIDO2) signature | ML-DSA only. `hiddenforge verify-image` needs `--allow-pq-only` and reports `complete: false` |
 | arm64 was tested in a full-system arm64 VM (real aarch64 kernel, emulated CPU) | Not tested on real ARM hardware |
 
 ## Not planned
@@ -318,7 +318,7 @@ just starts Tor. The full list of changes is in the [CHANGELOG](CHANGELOG.md).
 | Decision |
 |---|
 | No desktop installer and no hosted setup page. The setup wizard is one offline file (`wizard/hiddenforge-wizard.html`) that makes no network request |
-| No cosign or Sigstore after 2.0.3: signatures are ML-DSA-65 plus SSH-FIDO2 |
+| No cosign or Sigstore after 2.0.3: signatures are ML-DSA (FIPS 204) plus SSH-FIDO2 |
 
 ## Supply Chain Security
 
@@ -354,19 +354,26 @@ no longer happen. The full list is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.m
 Pinning protects what goes into the image. Signing and reproducible builds let
 you verify the image you pull.
 
-Releases are signed over the image digest with a post-quantum **ML-DSA-65**
+Releases are signed over the image digest with a post-quantum **ML-DSA**
 signature (FIPS 204) and, when the hardware key is available, an **SSH-FIDO2**
 YubiKey signature. Neither depends on an outside service or a transparency log.
-The files are in `signatures/`. **3.0.1 carries the ML-DSA-65 signature only.**
-There is no hardware signature for it, so `hiddenforge verify-image` needs
-`--allow-pq-only` and reports `complete: false`.
+The files are in `signatures/`.
+
+The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
+**ML-DSA-87** (category 5, the parameter set NSA's CNSA 2.0 requires for
+signatures). 3.0.1 was released with ML-DSA-65; an ML-DSA-87 signature over the
+same 3.0.1 digest has since been added beside it, with no change to the image.
+The next release carries both, and the releases after it ML-DSA-87 only (see
+[SECURITY.md](SECURITY.md#release-signing-keys)). There is no hardware
+signature for 3.0.x, so `hiddenforge verify-image` needs `--allow-pq-only` and
+reports `complete: false`.
 
 ```bash
 hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --allow-pq-only --json
 hiddenforge sbom --image sambent.dev/sam/hiddenforge:latest --out hf.spdx.json
 ```
 
-Checking the ML-DSA-65 signature needs **OpenSSL 3.5 or later** on the machine
+Checking the ML-DSA signatures needs **OpenSSL 3.5 or later** on the machine
 that runs the command. On an older OpenSSL (Ubuntu 24.04 ships 3.0) the registry
 digest still matches the signed digest, but the signature is not checked, so the
 command prints `NOT VERIFIED`, says why, and exits 1. That is not a verified
@@ -408,6 +415,7 @@ trust anchor. They must match these values, which are also pinned in
 ```
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
                                  # SHA256:wL6piZbyXpTOzT7Z66f/Q+vegj0Ml0ZwVouGJ06+3Q0
+sha256sum sambent-mldsa87.pub    # cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0
 sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22
 ```
 
@@ -427,9 +435,9 @@ serves the base and builder images and refuses anonymous pulls.
 
 ```bash
 docker login dhi.io
-git clone --branch v3.0.2 https://sambent.dev/sam/HiddenForge.git hf && cd hf
+git clone --branch v3.0.1 https://sambent.dev/sam/HiddenForge.git hf && cd hf
 python3 scripts/build_inputs.py fetch \
-  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.2/hiddenforge-inputs-3.0.2.tar ./inputs
+  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.1/hiddenforge-inputs-3.0.1.tar ./inputs
 docker buildx create --name hf-repro --driver docker-container \
   --driver-opt image=moby/buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
 docker buildx build --builder hf-repro --no-cache --provenance=false \

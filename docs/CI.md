@@ -42,8 +42,8 @@ are deliberate local steps on the maintainer's machine:
   recipe in `signatures/README.md`, scan it, and push the same digest to
   `sambent.dev` and Docker Hub
 - publish the input archive (`scripts/build_inputs.py pack`) beside the release
-- sign the index digest: ML-DSA-65, and SSH-FIDO2 on a hardware key when it is
-  available
+- sign the index digest: ML-DSA-87 (and ML-DSA-65 for 3.0.2, the transition
+  release), and SSH-FIDO2 on a hardware key when it is available
 
 The hardware signature needs the physical key, so it can never run in CI.
 

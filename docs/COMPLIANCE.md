@@ -51,7 +51,7 @@ Section 4 lists the risks; section 5 the countermeasures. One row per risk.
 | PO.3 Supporting toolchains | Met | Builders pinned by digest (DHI python dev, DHI rust); CI tools pinned by digest. | `Dockerfile`; CI |
 | PO.5 Secure build environments | Partial | Builds are offline (every build step runs with `--network=none`; only the pinned base and builder images are pulled) and reproducible. The CI runner is the maintainer's own machine, not an isolated, ephemeral build service. | CI; reproducibility check |
 | PS.1 Protect all forms of code from tampering | Partial | Code is on the maintainer's own Forgejo with authenticated push. Commits are not signed; the signed release digest and the reproducible build are what bind the published image to the source. | release procedure |
-| PS.2 Provide a mechanism to verify release integrity | Met | Each release is signed over its image digest with ML-DSA-65 (FIPS 204). `hiddenforge verify-image` checks it against keys pinned in the CLI. The planned second, hardware-held signature is not present for 3.0; the CLI reports that. | `signatures/`; `scripts/hiddenforge` `cmd_verify_image` |
+| PS.2 Provide a mechanism to verify release integrity | Met | Each release is signed over its image digest with ML-DSA (FIPS 204): ML-DSA-65 up to 3.0.1, ML-DSA-65 and ML-DSA-87 for 3.0.2, ML-DSA-87 from 3.0.3 (an ML-DSA-87 signature was also added over the 3.0.1 digest). `hiddenforge verify-image` checks them against keys pinned in the CLI and, from 3.0.2, requires the ML-DSA-87 one for any release after 3.0.1. The planned second, hardware-held signature is not present for 3.0.x; the CLI reports that. | `signatures/`; `scripts/hiddenforge` `cmd_verify_image` |
 | PS.3.1 Archive each release's components | Met | The exact build inputs are locked by hash in `build-inputs.sha256` and kept as one archive per release, for the current release and the one before it. | `build-inputs.sha256`; `scripts/build_inputs.py pack` |
 | PS.3.2 Collect and share provenance (SBOM) | Partial | An SPDX SBOM can be produced for any published digest (`hiddenforge sbom`). No signed build-provenance attestation is published: buildx's embeds timestamps that would make the digest unreproducible, so reproducibility is offered instead. | `scripts/hiddenforge` `cmd_sbom` |
 | PW.4 Reuse well-secured software | Met | Hardened vendor base images; Tor from its developers' signed release; one Rust crate (`libc`). | `Dockerfile`; `hiddenforge-rs/Cargo.lock` |
@@ -99,7 +99,7 @@ Cryptography used:
 
 | Use | Algorithm | Standard | Note |
 |---|---|---|---|
-| Release signature | ML-DSA-65 | FIPS 204 | Algorithm, not a FIPS 140 validated module claim |
+| Release signature | ML-DSA-87 (category 5); ML-DSA-65 (category 3) for 3.0.2 and earlier | FIPS 204 | Algorithm, not a FIPS 140 validated module claim. ML-DSA-87 is the parameter set CNSA 2.0 names for signatures. The signing key is a file, not held in a hardware module |
 | Key sealing cipher | AES-256-GCM | SP 800-38D | 96-bit random nonce, 128-bit tag, the header authenticated as additional data |
 | Key sealing KDF | scrypt (N=2^17, r=8, p=1) | RFC 7914 | **Not a NIST-approved KDF.** SP 800-132 specifies PBKDF2. scrypt was chosen for its memory hardness against offline guessing; a deployment that must use only approved algorithms should not enable sealing |
 | Randomness | OpenSSL `RAND_bytes` | SP 800-90A DRBG in OpenSSL 3 | |
@@ -123,7 +123,7 @@ thing provenance asserts, without trusting the builder.
 | 4.2 Use trusted base images | Met | DHI by digest |
 | 4.3 Do not install unnecessary packages | Met | Tor's libraries and one binary |
 | 4.4 Scan and rebuild images | Met | Two scanners, nightly |
-| 4.5 Enable content trust | Alternative | Docker Content Trust is not used; the release is signed with ML-DSA-65 and verified by `hiddenforge verify-image` |
+| 4.5 Enable content trust | Alternative | Docker Content Trust is not used; the release is signed with ML-DSA (FIPS 204) and verified by `hiddenforge verify-image` |
 | 4.6 Add HEALTHCHECK | Met | In the image. The Podman compose file disables it on purpose (README) |
 | 4.8 Remove setuid and setgid permissions | Met | None in the image |
 | 4.9 Use COPY instead of ADD | Met | No `ADD` |

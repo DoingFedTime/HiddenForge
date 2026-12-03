@@ -79,12 +79,13 @@ other crate, so there is no unsafe code it did not write itself.
 
 ## Limits of this release
 
-What 3.0.0 does not have, so that nobody assumes it does:
+What 3.0.x does not have, so that nobody assumes it does:
 
-- **One signature, one signer.** The release is signed with ML-DSA-65 only. The
-  hardware-held (SSH-FIDO2) half of the hybrid signature is not present, so
-  `hiddenforge verify-image` reports `complete: false`. The signing key is a
-  file on the maintainer's workstation; anyone who copies it can sign as the
+- **One kind of signature, one signer.** The release is signed with ML-DSA only
+  (see [Release signing keys](#release-signing-keys)). The hardware-held
+  (SSH-FIDO2) half of the hybrid signature is not present, so
+  `hiddenforge verify-image` reports `complete: false`. The signing keys are
+  files on the maintainer's workstation; anyone who copies one can sign as the
   maintainer. The reproducible build is the second check: do not rely on the
   signature alone, rebuild the tagged source from the published inputs and
   compare the digest.
@@ -99,9 +100,43 @@ What 3.0.0 does not have, so that nobody assumes it does:
   both ends of a connection, a compromised host, and an application that gives
   away where it lives are outside what this image can defend.
 
+## Release signing keys
+
+| Key | Algorithm | Signs | Public key (SHA-256 of the file) |
+|---|---|---|---|
+| `signatures/sambent-mldsa87.pub` | ML-DSA-87 (FIPS 204, category 5) | 3.0.2 and later; also added over the 3.0.1 digest | `cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0` |
+| `signatures/sambent-mldsa.pub` | ML-DSA-65 (FIPS 204, category 3) | 2.0.4 to 3.0.2 | `4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22` |
+| `signatures/allowed-signers` | SSH-FIDO2 (hardware key) | 2.0.4 and earlier | see `signatures/README.md` |
+
+The ML-DSA signature moves from ML-DSA-65 to ML-DSA-87:
+
+1. **3.0.1** was released with ML-DSA-65. An ML-DSA-87 signature over the same
+   digest was added afterwards (`hiddenforge.digest.mldsa87`); the image did not
+   change.
+2. **3.0.2** is signed with both, so the 3.0.1 CLI, which knows only the
+   ML-DSA-65 key, can still verify it.
+3. **3.0.3 and later** are signed with ML-DSA-87 only. ML-DSA-65 signatures stop
+   being produced, and verifying those releases needs the 3.0.2 CLI or later.
+
+The CLI from 3.0.2 checks every ML-DSA signature in the set and requires the
+ML-DSA-87 one. It accepts ML-DSA-65 alone only for releases made before the
+cutover: their digests (2.0.4 to 3.0.1) are listed in `scripts/hiddenforge`.
+For any other digest, a set without the ML-DSA-87 signature is refused, so
+deleting it does not fall back to the older key.
+
 ## Repository history
 
-The repository history was rewritten on 2026-10-30 and again on 2026-11-23, so
-commit ids quoted in the documents of older tags no longer resolve. Every
-release tag points to a commit with the same release-image inputs as before
-(the files copied into each image), and no image digest or signature changed.
+The history of this repository has been rewritten three times. Commit ids quoted
+in the documents of older tags may therefore no longer resolve.
+
+| Date | What changed |
+|---|---|
+| 2026-09-25 | Before the 2.1.0 work was first published: commits that had never been pushed were rewritten to remove working notes. No published commit changed |
+| 2026-10-30 | Published history: working notes and a compiled Python file were removed from every commit, and commit messages reworded. Trees are otherwise identical, authors and dates unchanged, and every tag re-pointed |
+| 2026-11-23 | Published history rewritten again; tags re-pointed |
+
+After each rewrite, every release tag points to a commit with the same
+release-image inputs as before (the files copied into each image), and no image
+digest or signature changed. The image build context holds no git history and
+commit dates were kept, so `SOURCE_DATE_EPOCH` and the reproducible digests are
+unaffected.

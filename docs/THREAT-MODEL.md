@@ -96,7 +96,7 @@ only the public address, and `vanity` never reads the secret key's
 bytes.
 
 **Image verification.** `verify-image` trusts the signer keys pinned in the CLI
-(`PINNED_ALLOWED_SIGNERS`, `PINNED_MLDSA_PUB_SHA256`), never the keys shipped in
+(`PINNED_ALLOWED_SIGNERS`, `PINNED_MLDSA87_PUB_SHA256`, `PINNED_MLDSA_PUB_SHA256`), never the keys shipped in
 the signature directory it is checking: before this was fixed, a directory with a
 substituted key and a matching signature verified as `VERIFIED`, complete. Both
 halves of the hybrid signature are required unless the operator passes
@@ -323,11 +323,13 @@ moves to Tor Project's signing keys, which a Tor user already trusts.
 
 ### The release-signing key
 
-3.0 is signed with the existing ML-DSA-65 key only. The hardware (SSH-FIDO2)
-half of the hybrid signature is not available for this release, and
-`verify-image` reports the result as `complete: false`, as for 2.1.x. The key is
-kept as a file on the maintainer's workstation (mode 0600). Anyone who obtains a
-copy of that file can sign as the maintainer. The hybrid design exists to close
+3.0.0 and 3.0.1 were released with the ML-DSA-65 key; 3.0.2 is signed with it
+and with a new ML-DSA-87 key, and later releases with ML-DSA-87 only (see
+[SECURITY.md](../SECURITY.md#release-signing-keys)). The hardware (SSH-FIDO2)
+half of the hybrid signature is not available for 3.0.x, and `verify-image`
+reports the result as `complete: false`, as for 2.1.x. The keys are kept as
+files on the maintainer's workstation (mode 0600). Anyone who obtains a copy of
+one can sign as the maintainer. A larger parameter set does not change that. The hybrid design exists to close
 exactly this gap: with both halves, a stolen file alone is not enough. It stays
 open until the hardware half is added over the same digest.
 
