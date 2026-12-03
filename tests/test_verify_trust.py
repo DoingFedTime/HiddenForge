@@ -67,6 +67,8 @@ def test_the_pinned_keys_are_the_ones_in_the_signature_directory(hf):
     assert list(hf.PINNED_ALLOWED_SIGNERS) == shipped
     digest = hashlib.sha256((SIGNATURES / "sambent-mldsa.pub").read_bytes()).hexdigest()
     assert digest == hf.PINNED_MLDSA_PUB_SHA256
+    digest = hashlib.sha256((SIGNATURES / "sambent-mldsa87.pub").read_bytes()).hexdigest()
+    assert digest == hf.PINNED_MLDSA87_PUB_SHA256
 
 
 def test_a_signer_planted_in_the_signature_directory_is_not_trusted(hf, tmp_path,
@@ -127,6 +129,71 @@ def test_the_real_set_without_pqsign_is_refused_by_default(hf, tmp_path, capsys,
     assert any("--allow-classical-only" in f for f in doc["failures"])
 
 
+def test_an_mldsa87_key_that_is_not_the_pinned_one_is_a_failure(hf, tmp_path):
+    d = tmp_path / "sig"
+    shutil.copytree(SIGNATURES, d)
+    (d / "sambent-mldsa87.pub").write_bytes(b"PQSIGN_MLDSA87_P" + b"\x01" * 2592)
+    verdict, detail = hf._verify_mldsa_signature(d, (d / "hiddenforge.digest").read_bytes())
+    assert verdict is False
+    assert "ML-DSA-87 public key" in detail and "not the pinned release key" in detail
+
+
+def _all_signatures_verify(monkeypatch, hf):
+    ran = []
+    monkeypatch.setattr(hf, "_openssl_mldsa", lambda level: (True, "OpenSSL 3.5.8"))
+    ok = "Signature Verified Successfully\n"
+    monkeypatch.setattr(hf, "_run", lambda cmd, **kw: ran.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, ok, ""))
+    return ran
+
+
+def _without_mldsa87(tmp_path, digest: bytes) -> Path:
+    d = tmp_path / "sig"
+    shutil.copytree(SIGNATURES, d)
+    for name in ("sambent-mldsa87.pub", "hiddenforge.digest.mldsa87"):
+        (d / name).unlink()
+    (d / "hiddenforge.digest").write_bytes(digest)
+    return d
+
+
+def test_mldsa65_alone_is_refused_for_a_release_after_the_cutover(hf, tmp_path,
+                                                                  monkeypatch):
+    """Deleting the ML-DSA-87 files must not fall back to the weaker key."""
+    _all_signatures_verify(monkeypatch, hf)
+    d = _without_mldsa87(tmp_path, b"sha256:" + b"b" * 64)
+    verdict, detail = hf._verify_mldsa_signature(d, (d / "hiddenforge.digest").read_bytes())
+    assert verdict is False
+    assert "not the ML-DSA-87 one" in detail
+
+
+def test_mldsa65_alone_is_accepted_for_a_release_before_the_cutover(hf, tmp_path,
+                                                                    monkeypatch):
+    _all_signatures_verify(monkeypatch, hf)
+    digest = b"sha256:a267ae01f604b0c5a6a125972cb6d92ccfdb9a9f8e9240ab709108baafc09b76"
+    d = _without_mldsa87(tmp_path, digest)
+    verdict, detail = hf._verify_mldsa_signature(d, digest)
+    assert verdict is True, detail
+    assert detail.startswith("ML-DSA-65 via")
+
+
+def test_a_stripped_mldsa87_signature_is_a_failure(hf, tmp_path):
+    d = tmp_path / "sig"
+    shutil.copytree(SIGNATURES, d)
+    (d / "hiddenforge.digest.mldsa87").unlink()
+    verdict, detail = hf._verify_mldsa_signature(d, (d / "hiddenforge.digest").read_bytes())
+    assert verdict is False
+    assert "ML-DSA-87 signature is missing" in detail
+
+
+def test_an_operator_mldsa87_key_checks_the_mldsa87_signature(hf, monkeypatch):
+    ran = _all_signatures_verify(monkeypatch, hf)
+    pub = (SIGNATURES / "sambent-mldsa87.pub").read_bytes()
+    verdict, detail = hf._verify_mldsa_signature(
+        SIGNATURES, (SIGNATURES / "hiddenforge.digest").read_bytes(), pub)
+    assert verdict is True and detail.startswith("ML-DSA-87 via")
+    assert len(ran) == 1
+
+
 # ── The ML-DSA half with stock OpenSSL ──────────────────────────────────────
 # pqsign, the signer's own tool, is not published, so a verifier that needed it
 # left the post-quantum half uncheckable for everyone else. OpenSSL 3.5+
@@ -171,8 +238,9 @@ def test_openssl_is_preferred_over_pqsign(hf, tmp_path, monkeypatch):
                         subprocess.CompletedProcess(cmd, 0, ok, ""))
     verdict, detail = hf._verify_mldsa_signature(d, (d / "hiddenforge.digest").read_bytes())
     assert verdict is True
-    assert [c[:2] for c in ran] == [["openssl", "pkeyutl"]]
-    assert detail == "ML-DSA-65 via OpenSSL 3.5.8: Signature Verified Successfully"
+    assert [c[:2] for c in ran] == [["openssl", "pkeyutl"]] * 2
+    assert detail == ("ML-DSA-87 via OpenSSL 3.5.8: Signature Verified Successfully; "
+                      "ML-DSA-65 via OpenSSL 3.5.8: Signature Verified Successfully")
 
 
 def test_pqsign_is_the_fallback_when_openssl_cannot(hf, tmp_path, monkeypatch):
@@ -188,7 +256,7 @@ def test_pqsign_is_the_fallback_when_openssl_cannot(hf, tmp_path, monkeypatch):
     verdict, detail = hf._verify_mldsa_signature(d, (d / "hiddenforge.digest").read_bytes())
     assert verdict is False
     assert [c[:2] for c in ran] == [["pqsign", "verify"]]
-    assert detail == "ML-DSA-65 via pqsign: INVALID signature"
+    assert detail == "ML-DSA-87 via pqsign: INVALID signature"
 
 
 def _openssl_can_mldsa():
