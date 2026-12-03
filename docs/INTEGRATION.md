@@ -6,8 +6,9 @@ toolchain to install: the address generator ships in the image. The
 `hiddenforge` CLI used below is one file, `scripts/hiddenforge` (Python 3.10 or
 later, standard library only); put it on your PATH.
 
-This document is the integration contract. Every command here is tested
-(`tests/test_cli.py`, `tests/test_e2e_live.py`, `examples/demo`).
+This document is the integration contract. Most commands here are covered by
+`tests/test_cli.py` and `tests/test_e2e_live.py`; `examples/demo` is a working
+consumer.
 
 ---
 
@@ -41,7 +42,7 @@ in `hiddenforge.json`, assumes that same layout: `compose.yml` and
 
 | File | What it is |
 |---|---|
-| `compose.service.yml` | the merge fragment: `tor` service, both networks, key volume, caps, hardening, env, healthcheck (Docker only -- see below) |
+| `compose.service.yml` | the merge fragment: `tor` service, both networks, key volume, caps, hardening, env, healthcheck (Docker only, see below) |
 | `deploy.sh` | step 3 and the wait for the address, as a script |
 | `README.txt` | human summary of what was generated |
 | `hiddenforge.json` | machine descriptor (name, env var, merge command, address command) |
@@ -50,9 +51,7 @@ In `hiddenforge.json`, `merge` and `bare_command` (the same string) are the comm
 that starts the stack: a shell command that first `cd`s into the output folder,
 where your `compose.yml` sits beside `compose.service.yml`, then runs
 `docker compose -f compose.yml -f compose.service.yml up -d` (`podman-compose` for
-`--runtime podman`). It works from any current directory. Before 3.0.2 it named
-`compose.yml` in the current directory and the fragment by its path; the fields and
-`contract_version` 1 are unchanged, only the value now matches the layout above.
+`--runtime podman`). It works from any current directory. `contract_version` is 1.
 `output_dir` is the folder's absolute path (the offline wizard writes the folder
 name as typed).
 
@@ -159,12 +158,10 @@ Two ways, both stable:
 <keys>/<name>.onion          # e.g. ./tor-keys/myapp.onion, one line, mode 0644
 ```
 
-hiddenforge publishes this once the service is actually reachable -- Tor holds
-established introduction circuits for it AND has uploaded its descriptor to the
-network -- not merely once Tor has written the key. Measured: without the upload
-check the file appeared about 45 seconds before any client could reach the
-address; with it, a fetch made the moment the service reported ready succeeded,
-on a fresh key and after a restart. Any process
+hiddenforge publishes this once the service is reachable, not merely once Tor
+has written the key: Tor holds established introduction circuits for it and has
+uploaded its descriptor to the network. A fetch made the moment the service
+reports ready succeeds, on a fresh key and after a restart. Any process
 that can read the mount can read it. (The service directory itself is `0700`
 owned by the container's `tor` user, so other files inside it are not readable by
 your host user; `<name>.onion` is the readable copy.)
@@ -219,21 +216,21 @@ hiddenforge status --container tor --keys ./tor-keys --json
 
 `dropped_mappings` lists any service or port mapping that was rejected and left
 out of the torrc (a bad port, a malformed mapping, a name collision, or a backend
-name that did not resolve yet -- that one is added automatically once it
+name that did not resolve yet; that one is added automatically once it
 resolves). It is empty when everything was accepted. Check it after any config change: a typo that
 silently removed a service shows up here instead of disappearing.
 
 Publish nothing until **`ready` is true**. It is `running` AND `healthy` AND
-`hidden_service_published` AND every address present; bootstrap and Vanguards
-count through `healthy`. The fields:
+`hidden_service_published` AND every address present; bootstrap and the guard
+monitors count through `healthy`. The fields:
 
 | field | meaning |
 |---|---|
 | `running` | the container is up |
-| `healthy` | the healthcheck passes: bootstrapped, a circuit established, every service holding established introduction points with its descriptor uploaded to the network by this Tor, and Vanguards alive. Under Podman no engine healthcheck is set (rootless Podman 4.9 does not restart a container that has one when no systemd user session is reachable), so `health_status` is empty and `status` runs the same check itself |
+| `healthy` | the healthcheck passes: bootstrapped, a circuit established, every service holding established introduction points with its descriptor uploaded to the network by this Tor, and the guard monitors running. Under Podman no engine healthcheck is set (rootless Podman 4.9 does not restart a container that has one when no systemd user session is reachable), so `health_status` is empty and `status` runs the same check itself |
 | `tor_bootstrapped` | Tor reports `PROGRESS=100` |
 | `hidden_service_published` | every configured service has a valid `hostname` file |
-| `vanguards` | the guard-protection addon is alive |
+| `vanguards` | the guard monitors are running |
 
 `status --json` exits `0` when ready, `4` when not, and `2` if the container is not found. Inside the container the same
 state is available granularly:
@@ -294,8 +291,8 @@ chmod 700 ./tor-keys/myapp; chmod 600 ./tor-keys/myapp/hs_ed25519_secret_key
 
 ## 5. Key lifecycle
 
-> The key **is** the address. Losing it loses the address permanently. There is no
-> recovery and no reset. Encrypt your backups.
+> The key **is** the address. Losing the key loses the address for good. Encrypt
+> your backups.
 
 ```bash
 hiddenforge backup  --keys ./tor-keys --out ./keys.tar.gpg --tool gpg --passphrase-file ./pp --json
@@ -305,10 +302,9 @@ hiddenforge rotate  --keys ./tor-keys --confirm ROTATE --json     # DESTRUCTIVE
 
 - **Run `backup` with access to the service directories.** On a running
   deployment they belong to the container's tor user (0700), so from your own
-  account the keys cannot be read. `backup` refuses rather than writing an
-  archive without them -- it used to exit 0 over an archive holding only
-  `<name>.onion`. Measured working: `sudo hiddenforge backup ...` under Docker,
-  and `podman unshare hiddenforge backup ...` under rootless Podman. A volume
+  account the keys cannot be read. `backup` refuses rather than write an
+  archive without them. Run it as `sudo hiddenforge backup ...` under Docker, or
+  `podman unshare hiddenforge backup ...` under rootless Podman. A volume
   with no key in it is refused too.
 - `backup` picks the tool from the output file's extension (`.age`, `.gpg`) or
   `--tool`; otherwise `gpg` when there is no terminal (scriptable with
@@ -372,10 +368,10 @@ unconfined; AppArmor applied (on hosts that have AppArmor); `pids_limit ≤ 512`
 swap disabled (measured `memory.swap.max` is 0, else `MemorySwap == Memory`;
 only a warning when the host has no active swap); no published ports; the generated torrc
 still contains every hardening directive (`ClientOnly`, `SafeLogging`,
-`VanguardsLiteEnabled`, PoW, Intro-point DoS, ...); key dir `0700`; secret key
-`0600`; each key set's `hostname` agrees with its public key; the engine reports the container healthy (starting is a warning), and the
-container's tor user can enter the key directory (0751 when the host user owns
-it; 0700 fails).
+`VanguardsLiteEnabled`, PoW, Intro-point DoS, ...); service directory `0700`;
+secret key `0600`; each key set's `hostname` agrees with its public key; the
+engine reports the container healthy (starting is a warning), and the
+container's tor user can enter the key volume (`0751`; `0700` fails).
 A container that is not restarted when it exits also FAILs: no engine restart
 policy and no systemd unit running it. A systemd unit whose main process is the
 container's conmon, with `Restart=always`, is a warning rather than a pass:
@@ -409,17 +405,16 @@ Pin `contract_version`; it only changes if a field is removed or changes meaning
 hiddenforge verify-image sambent.dev/sam/hiddenforge:latest --json
 ```
 
-No release since 2.0.4 carries an SSH-FIDO2 signature (the hardware key was not
-available), so today this needs `--allow-pq-only` and reports `complete: false`.
+No hardware signature is published for 3.0.x, so verifying the current release
+needs `--allow-pq-only` and reports `complete: false`.
 
 Resolves the registry digest with `skopeo` (no pull), compares it to
 `signatures/hiddenforge.digest`, and verifies both halves of the hybrid
 signature over that digest: SSH-FIDO2 (YubiKey, via `ssh-keygen`) and ML-DSA
 (post-quantum, via OpenSSL 3.5 or later). Every ML-DSA signature in the set must
 verify. ML-DSA-87 is required except for the releases from 2.0.4 to
-3.0.1 (listed by digest in the CLI), which may carry ML-DSA-65 alone. The
-ML-DSA check uses OpenSSL 3.5 or later, or `pqsign` if it is installed and
-OpenSSL cannot do the key's level. The digest file is read once and the same bytes feed every check.
+3.0.1 (listed by digest in the CLI), which may carry ML-DSA-65 alone. ML-DSA
+checks need OpenSSL 3.5 or later. The digest file is read once and the same bytes feed every check.
 
 **The trust anchor is pinned in the CLI**, not read from the signature
 directory: the release signer keys (`PINNED_ALLOWED_SIGNERS`) and the SHA-256 of
@@ -448,11 +443,11 @@ will do.) See the wiki page
 [Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image).
 
 A hybrid signature with one half unexamined is **not verified**: if the ML-DSA
-signature is missing from the set, or neither OpenSSL 3.5+ nor `pqsign` is
+signature is missing from the set, or OpenSSL 3.5 or later is not
 available to check it, the command
 fails (exit 1). `--allow-classical-only` accepts the SSH-FIDO2 signature alone,
 and `--allow-pq-only` accepts the ML-DSA signature alone when the SSH-FIDO2 one
-is missing (a release signed before the hardware key was available); either
+is missing (as for 3.0.x); either
 way the result reports `complete: false`, and an image with neither signature
 verified is refused even with both flags. `--skip-registry` verifies the
 signatures without comparing the registry, and is likewise reported as
@@ -491,8 +486,8 @@ the output is stable). Requires the docker engine (for its socket). Exit `0` wri
 
 Most key commands are also subcommands of the image: `setup`, `show`, `doctor`,
 `version`, `info`, `vanity`, `rotate`, `unseal-keys` and `client-auth`.
-`backup`, `restore`, `encrypt-key` and `decrypt-key` exist there but always fail,
-because the image has no `age` or `gpg`; run them on the host. `status`,
+`backup`, `restore`, `encrypt-key` and `decrypt-key` are not available in the
+image (it has no age or gpg); run them on the host. `status`,
 `verify-image` and `sbom` run on the host only. For the rest `docker pull` is
 enough:
 
@@ -562,11 +557,11 @@ print(addr["onion"], addr["key_path"])
   (no readable public key), which is not the same as agreement.
 - **`show --json` exits 4 / `onion: null`**: the address is not available yet;
   the `error` field says which case. Either Tor has not generated the key (poll
-  `status --json` until `ready`; first boot takes a few minutes, up to about 6), or the key exists
+  `status --json` until `ready`; first boot is usually under a minute; on a slow network it can take several
+  minutes), or the key exists
   but its directory is not readable from the host and the published
-  `<name>.onion` has not been written yet. Under Docker that file appears once
-  the service is reachable (under rootless Podman, 2.1.x never writes it; 3.0
-  does). Until then, read the address inside the container (below).
+  `<name>.onion` has not been written yet. That file appears once the service
+  is reachable, under Docker and under rootless Podman. Until then, read the address inside the container (below).
 - **`status` says `container not found`**: pass `--container <your-compose-service>`;
   hiddenforge resolves Compose service labels automatically. If
   several stacks run the service, the one for the current directory is used, and

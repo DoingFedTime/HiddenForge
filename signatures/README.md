@@ -9,11 +9,10 @@ on Docker Hub. It covers `linux/amd64` and `linux/arm64`.
 **ML-DSA-87** (`hiddenforge.digest.mldsa87`) and **ML-DSA-65**
 (`hiddenforge.digest.mldsa`), so the 3.0.1 CLI, which knows only the ML-DSA-65
 key, still verifies it. Releases after 3.0.2 carry ML-DSA-87 only, as set out in
-[SECURITY.md](../SECURITY.md#release-signing-keys). There is no hardware **SSH-FIDO2** signature
-(`hiddenforge.digest.sig`) for this release. One may be added later over the same
-digest, which would not need a new image. `hiddenforge verify-image` refuses a
-release without it by default, and accepts with `--allow-pq-only`, reporting
-`complete: false`.
+[SECURITY.md](../SECURITY.md#release-signing-keys). No hardware signature is
+published for 3.0.x. The ML-DSA keys are kept as files. `hiddenforge verify-image`
+refuses a release without an SSH-FIDO2 signature (`hiddenforge.digest.sig`) by
+default, and accepts with `--allow-pq-only`, reporting `complete: false`.
 
 **Files in this directory:**
 
@@ -88,14 +87,15 @@ An amd64-only build produces a different index digest than the two-platform
 index, and that is expected, not a failure: reproduce with the same
 `--platform` value the release used.
 
-Signatures over that digest. No transparency log, no external service, nothing
-to phone home to:
+### Signatures
+
+Signatures cover the image index digest. There is no transparency log or
+external service.
 
 1. **ML-DSA-87 and ML-DSA-65** (FIPS 204, post-quantum):
-   `hiddenforge.digest.mldsa87` and `hiddenforge.digest.mldsa`, made with
-   `pqsign`. Their files are a 16-byte header followed by the raw FIPS 204 key
-   or signature, so stock OpenSSL 3.5 or later verifies them (older OpenSSL has
-   no ML-DSA):
+   `hiddenforge.digest.mldsa87` and `hiddenforge.digest.mldsa`. Their files are
+   a 16-byte header followed by the raw FIPS 204 key or signature, so stock
+   OpenSSL 3.5 or later verifies them (older OpenSSL has no ML-DSA):
    ```
    # ML-DSA-87 with stock OpenSSL 3.5 or later
    tail -c +17 sambent-mldsa87.pub > /tmp/mldsa87.key
@@ -105,7 +105,7 @@ to phone home to:
    openssl pkeyutl -verify -pubin -keyform DER -inkey /tmp/mldsa87.der \
      -in hiddenforge.digest -sigfile /tmp/mldsa87.sig
 
-   # ML-DSA-65 with stock OpenSSL 3.5 or later (strip pqsign's 16-byte headers,
+   # ML-DSA-65 with stock OpenSSL 3.5 or later (strip the 16-byte headers,
    # wrap the raw key as a SubjectPublicKeyInfo, verify)
    tail -c +17 sambent-mldsa.pub > /tmp/mldsa.key
    tail -c +17 hiddenforge.digest.mldsa > /tmp/mldsa.sig
@@ -114,13 +114,13 @@ to phone home to:
    openssl pkeyutl -verify -pubin -keyform DER -inkey /tmp/mldsa.der \
      -in hiddenforge.digest -sigfile /tmp/mldsa.sig
    ```
-   `pqsign` is the tool the signatures are made with; you do not need it.
-   Stock OpenSSL 3.5 or later checks them, as above, and so does
-   `hiddenforge verify-image`, which uses `pqsign` only if it is installed and
-   OpenSSL cannot do the key's level. If your OpenSSL is older, the README's "Verifying
-   the Image" section has a one-line throwaway container that has 3.5.
-2. **SSH-FIDO2** (YubiKey hardware key): `hiddenforge.digest.sig`, not published for
-   3.0.2. When a release carries one:
+   ML-DSA checks need OpenSSL 3.5 or later, as above, and
+   `hiddenforge verify-image` runs the same check. The signatures are made with
+   `pqsign`, the maintainer's own signing tool; you do not need it. If your
+   OpenSSL is older, the README's "Verifying the Image" section has a one-line
+   throwaway container that has 3.5.
+2. **SSH-FIDO2** (YubiKey hardware key): `hiddenforge.digest.sig`. No hardware
+   signature is published for 3.0.x. For a release that carries one:
    ```
    ssh-keygen -Y verify -f allowed-signers -I sam@sambent.com -n file \
      -s hiddenforge.digest.sig < hiddenforge.digest
@@ -228,8 +228,8 @@ Nothing here depends on Sigstore (Fulcio, Rekor) or on cosign.
 
 ## Evidence bundle (what makes the readiness claims checkable)
 
-`PRODUCTION-READINESS.md` states results; a reader cannot check a sentence. Each
-release therefore ships an **evidence bundle** produced by
+`PRODUCTION-READINESS.md` states results; the evidence bundle holds the raw
+output behind them. A release with an **evidence bundle** (3.0.2 and later, and 2.1.0 to 2.1.2) has it produced by
 `scripts/collect_evidence.py`, containing the raw, unedited output of every gate
 (unit tests, type check, mutation spot-check, manifest drift, lint, the Rust
 runtime's fmt, clippy and tests, the differential tests, and the build-inputs

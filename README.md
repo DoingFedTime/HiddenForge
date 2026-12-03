@@ -19,8 +19,9 @@ one. Verify what you pulled with the
 The full guide is in the [wiki](https://sambent.dev/sam/HiddenForge/wiki).
 
 > **Upgrading from 2.1.x?** Nothing to do: same compose file, same keys, same
-> address. Inside the container every command is now `hiddenforge <command>`.
+> address. Inside the container every command is `hiddenforge <command>`.
 > See [Upgrading](#upgrading).
+>
 > **From 2.0.4?** Your keys carry over, but read
 > [Upgrading from 2.0.4](#upgrading-from-204) first.
 
@@ -43,7 +44,7 @@ curl -O https://sambent.dev/sam/HiddenForge/raw/branch/master/docker-compose.yml
 mkdir -p ./tor-keys
 docker compose up -d
 
-# Your .onion address appears here once Tor bootstraps (first boot: a few minutes, up to ~6):
+# Your .onion address appears here once Tor bootstraps (first boot: usually under a minute; on a slow network it can take several minutes):
 # Replace "myapp" with whatever you named your service in step 2
 docker compose exec tor hiddenforge show --name myapp
 ```
@@ -57,12 +58,11 @@ deploy, and pin the verified digest if you want a deployment that never moves.
 **What it is:** a hardened Tor onion service container. Tor 0.4.9.18, compiled
 from Tor Project's signed source, on Docker Hardened Images' minimal `static`
 base, with Tor's vanguards-lite pinned on and native bandguards and rendguard
-attack detectors. The image holds Tor, its libraries and one small Rust binary:
-no shell, no package manager, no Python. Each release had zero known
-vulnerabilities at every severity, from two scanners, when it was built (issues
-published later are listed against it until the next release). It is built offline from a locked set of verified
-inputs, and the build is reproducible. It is built against a state-level
-adversary; the assumptions and their limits are in
+attack detectors. The image holds Tor, its libraries, the `hiddenforge` Rust
+binary and the mkp224o vanity generator. It has no shell, package manager or
+Python. 3.0.2 had 0 findings from trivy and grype, at every severity, on
+2026-12-03. It is built offline from a locked set of verified inputs, and the
+build is reproducible. Its assumptions and their limits are in
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md), and how it maps to NIST and CIS
 guidance is in [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
@@ -104,16 +104,23 @@ hiddenforge show --keys ./deploy/tor-keys --name myapp --json
 cd ./deploy && hiddenforge show --keys ./tor-keys --name myapp --json
 ```
 
-The generated `./deploy/deploy.sh` does step 2 and waits for the address. It runs
+The generated `./deploy/deploy.sh` does step 2 and waits up to 180 seconds per service for the address. It runs
 from its own folder (it changes into it) and reads your own `compose.yml` from
 there, so every command `setup` prints, and the `merge` command in
 `hiddenforge.json`, starts in that folder. `./tor-keys` always means that folder's
 `tor-keys`, not one in the directory you ran `setup` from.
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
-or later, standard library only, nothing to `pip install`. Install it where
-`sudo` also finds it (`backup` needs root under Docker):
-`sudo install -m 0755 scripts/hiddenforge /usr/local/bin/hiddenforge`.
+or later (tested on 3.12), standard library only, nothing to `pip install`.
+Download it from the release tag, not from a branch, and check the key
+fingerprints it pins against the ones in
+[signatures/README.md](signatures/README.md). Install it where `sudo` also
+finds it (`backup` needs root under Docker):
+
+```bash
+curl -O https://sambent.dev/sam/HiddenForge/raw/tag/v3.0.2/scripts/hiddenforge
+sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge
+```
 
 Subcommands: `setup`, `info`, `version`, `show`, `status`, `doctor`, `vanity`,
 `backup`, `restore`, `rotate`, `encrypt-key`, `decrypt-key`, `client-auth`,
@@ -138,7 +145,7 @@ The included `docker-compose.yml` is ready to use as it is:
 
 | What | How |
 |---|---|
-| Drops all Linux capabilities | `cap_drop: ALL` |
+| Drops all capabilities, then adds back five: `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID` | `cap_drop: ALL`, then `cap_add` (the Podman file adds back three) |
 | Prevents privilege escalation | `security_opt: no-new-privileges:true` |
 | Two stacked seccomp filters | runtime default profile + Tor's `Sandbox 1` |
 | Read-only container filesystem | `read_only: true` |
@@ -160,8 +167,8 @@ The only two edits you need to make are flagged with `<-- EDIT`.
   - `NAME` is lowercased and used as the service directory name (underscores become hyphens).
   - Docker service names resolve to IP addresses at startup, so no static IPs are required.
 - `TOR_SANDBOX` set to `0` disables `Sandbox 1` (default: `1`)
-- `HIDDENFORGE_VANGUARDS` set to `full` pins layer-2 and layer-3 guards (the
-  full Vanguards defence) instead of Tor's vanguards-lite; it needs
+- `HIDDENFORGE_VANGUARDS` set to `full` pins layer-2 and layer-3 guards
+  instead of Tor's vanguards-lite; it needs
   `TOR_SANDBOX=0`. See [Full vanguards](#full-vanguards).
 - `HIDDENFORGE_KEY_PASSPHRASE_FILE` turns on key encryption at rest (written for
   you by `hiddenforge setup --encrypt-keys`)
@@ -174,11 +181,11 @@ The only two edits you need to make are flagged with `<-- EDIT`.
   and use `$proxy_protocol_addr` as the visitor's key.
 
 > **Tor keeps its entry guards across restarts.** Tor records the entry guards
-> it has chosen in its state file, and the DataDirectory is in memory, so each
-> restart used to make Tor choose new ones. Every new choice is another chance of
-> picking a hostile relay, and HiddenForge restarts itself on purpose (a moved
-> backend, Tor exiting, a host reboot). The state file is now saved as
-> `tor-state` (mode 0600, owned by the tor user) in the key directory of the
+> it has chosen in its state file, and the DataDirectory is in memory, so without
+> a saved copy each restart makes Tor choose new ones. Every new choice is
+> another chance of picking a hostile relay, and HiddenForge restarts itself on
+> purpose (a moved backend, Tor exiting, a host reboot). The state file is saved
+> as `tor-state` (mode 0600, owned by the tor user) in the key directory of the
 > service whose name sorts first, every 10 minutes and at shutdown, and restored
 > before Tor starts. It is not encrypted by `--encrypt-keys`. `backup` and
 > `restore` carry it with the keys, and `rotate` moves it out with the old key,
@@ -187,13 +194,14 @@ The only two edits you need to make are flagged with `<-- EDIT`.
 
 > **A recreated backend is followed automatically.** Tor accepts only IPs, so the
 > service name is resolved at startup and the IP is written into the torrc. The
-> supervisor re-resolves every 30 seconds. When two successful lookups in a row
-> no longer include the old IP, it exits and the restart policy starts the
+> supervisor re-resolves every 30 seconds. It opens no TCP connections of its
+> own; it does DNS lookups for backend names. When two successful lookups in a
+> row no longer include the old IP, it exits and the restart policy starts the
 > container again with a fresh lookup. The `.onion` address does not change.
 >
-> Measured on 3.0.2: after the backend moved to a new IP the container restarted
-> 60 seconds later and served the same address again at 71 seconds, and a backend
-> that was simply down for two and a half minutes caused no restart at all. A
+> Measured on 3.0.2: after the backend moves to a new IP the container restarts
+> about 60 seconds later and serves the same address again at 71 seconds. A
+> backend that is down for two and a half minutes causes no restart at all. A
 > backend whose name does not resolve when the container starts (after a host
 > reboot the runtime starts containers in no particular order) is watched the same
 > way. Its service is left out, and once the name resolves the container restarts
@@ -217,9 +225,9 @@ and the onion address stay as they are, and the healthcheck your compose file
 already declares keeps working. Upgrading a 2.1.6 volume and rolling it back
 were both tested with the same key.
 
-One CLI change in 3.0.2: if two or more stacks on the host run a `tor` service,
-`status`, `show` and `doctor` run from outside a stack's folder stop and list
-the candidates; pass `--container <name>` in any script that does this.
+If two or more stacks on the host run a `tor` service, `status`, `show` and
+`doctor` run from outside a stack's folder stop and list the candidates; pass
+`--container <name>` in any script that does this.
 
 Inside the container every command is `hiddenforge <command>`; the image has
 no shell, no Python and no `cat`. Read the address with
@@ -231,14 +239,15 @@ Four hardening options, all off by default:
 | Option | What it does | How |
 |---|---|---|
 | No-root mode | The container starts as the tor user with no capabilities at all; nothing ever runs as root | `hiddenforge setup --no-root` |
-| Full vanguards | Pins 3 layer-2 and 8 layer-3 guards, rotated as the Vanguards addon does, against guard discovery on a long-lived service. Costs Tor's own seccomp sandbox | `HIDDENFORGE_VANGUARDS: full` and `TOR_SANDBOX: "0"` in the tor service's environment |
+| Full vanguards | Pins 3 layer-2 guards (the Vanguards addon uses 4) and 8 layer-3 guards against guard discovery on a long-lived service. Costs Tor's own seccomp sandbox | `HIDDENFORGE_VANGUARDS: full` and `TOR_SANDBOX: "0"` in the tor service's environment |
 | Client authorization | Only clients you give a key to can reach the service; to anyone else the address leads nowhere | `hiddenforge client-auth add --name myapp --client alice`, then restart the container |
 | Key encryption at rest | The service key is kept on the volume only encrypted (AES-256-GCM, scrypt), and decrypted into RAM at every start | `hiddenforge setup --encrypt-keys`. The generated `deploy.sh` creates a random passphrase in `./key-passphrase.txt` if there is none |
 
 Key encryption protects a volume, disk or backup taken while the service is
 stopped. It does not protect a running host, and it protects nothing if the
-passphrase file sits on the same disk. Back the passphrase up separately: without
-it the address is gone. To turn it off (or before rolling back to 2.1.6, which
+passphrase file sits on the same disk. On copy-on-write filesystems and SSDs,
+overwriting a plaintext key cannot reach every copy. Back the passphrase up
+separately: without it the address is gone. To turn it off (or before rolling back to 2.1.6, which
 cannot read a sealed key), stop the service and run
 `hiddenforge unseal-keys --keys ./tor-keys --name myapp --passphrase-file ./key-passphrase.txt`,
 then write the fragment again without `--encrypt-keys` (`hiddenforge setup --force`
@@ -255,9 +264,9 @@ Tor's built-in vanguards-lite pins four layer-2 guards and nothing at layer 3.
 Tor's own proposal 333 says a long-lived, high-risk onion service relying on
 that alone "might provide those services with a false sense of security" and
 should run the full Vanguards defence. `HIDDENFORGE_VANGUARDS: full` does that
-natively: 3 layer-2 guards (each kept 1 to 45 days) and 8 layer-3 guards (1 to
-48 hours), chosen bandwidth-weighted the way the Vanguards addon chooses them,
-replaced when they expire or leave the consensus, and kept across restarts in
+natively: 3 layer-2 guards (each kept 1 to 45 days; the Vanguards addon uses 4)
+and 8 layer-3 guards (1 to 48 hours), chosen bandwidth-weighted, replaced when
+they expire or leave the consensus, and kept across restarts in
 `<first service>/vanguards-full.state` on the key volume.
 
 The cost: the pins are applied with SETCONF, and Tor's `Sandbox 1` rejects every
@@ -314,8 +323,7 @@ just starts Tor. The full list of changes is in the [CHANGELOG](CHANGELOG.md).
 
 | Issue | Status |
 |---|---|
-| 2.1.1 shipped `/opt/hiddenforge` and `/usr/local/bin/tests` as mode 0644 | Fixed in 2.1.2 and later. Do not deploy 2.1.1 |
-| 3.0.x and 2.1.x have no hardware (SSH-FIDO2) signature | ML-DSA only. `hiddenforge verify-image` needs `--allow-pq-only` and reports `complete: false` |
+| No hardware (SSH-FIDO2) signature is published for 3.0.x | ML-DSA only. `hiddenforge verify-image` needs `--allow-pq-only` and reports `complete: false` |
 | arm64 was tested in a full-system arm64 VM (real aarch64 kernel, emulated CPU) | Not tested on real ARM hardware |
 
 ## Not planned
@@ -323,7 +331,7 @@ just starts Tor. The full list of changes is in the [CHANGELOG](CHANGELOG.md).
 | Decision |
 |---|
 | No desktop installer and no hosted setup page. The setup wizard is one offline file (`wizard/hiddenforge-wizard.html`) that makes no network request |
-| No cosign or Sigstore after 2.0.3: signatures are ML-DSA (FIPS 204) plus SSH-FIDO2 |
+| Signatures are ML-DSA (FIPS 204). No cosign or Sigstore |
 
 ## Supply Chain Security
 
@@ -347,10 +355,10 @@ BuildKit, each by digest.
 in any file, then runs every check above. An older archive, even one where
 everything is validly signed, fails at the first step.
 
-This replaces 2.x's exact-version apk pins. Alpine removes superseded packages
-from its index, and every time it did a 2.x build stopped resolving. The 3.0
-inputs are archived for the current release and the one before it, so that can
-no longer happen. The full list is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+The build does not pin exact apk versions. Alpine removes superseded packages
+from its index, so an exact-version pin stops resolving once its package is
+superseded. The inputs are archived instead, for the current release and the one
+before it, and the build reads them from there. The full list is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 ---
 
@@ -360,8 +368,8 @@ Pinning protects what goes into the image. Signing and reproducible builds let
 you verify the image you pull.
 
 Releases are signed over the image digest with a post-quantum **ML-DSA**
-signature (FIPS 204) and, when the hardware key is available, an **SSH-FIDO2**
-YubiKey signature. Neither depends on an outside service or a transparency log.
+signature (FIPS 204). A release can also carry an **SSH-FIDO2** YubiKey
+signature. Neither depends on an outside service or a transparency log.
 The files are in `signatures/`.
 
 The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
@@ -369,8 +377,8 @@ The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
 signatures). 3.0.2 is signed with both; later releases carry ML-DSA-87 only (see
 [SECURITY.md](SECURITY.md#release-signing-keys)). The signing keys are files on
 the maintainer's workstation, which is why the reproducible build below is the
-second check. There is no hardware
-signature for 3.0.x, so `hiddenforge verify-image` needs `--allow-pq-only` and
+second check. No hardware signature
+is published for 3.0.x, so `hiddenforge verify-image` needs `--allow-pq-only` and
 reports `complete: false`.
 
 ```bash
@@ -412,9 +420,9 @@ drives a digest-pinned syft container through the Docker socket, which the image
 deliberately does not have.
 
 The signed digest for 3.0.2 is
-`sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`. Signature
-files verify against whatever public key sits beside them, so the keys are the
-trust anchor. They must match these values, which are also pinned in
+`sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`. If you
+verify by hand with openssl, signature files verify against whatever public key
+sits beside them, so the keys are the trust anchor. They must match these values, which are also pinned in
 `scripts/hiddenforge`:
 
 ```
@@ -424,8 +432,8 @@ sha256sum sambent-mldsa87.pub    # cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b515
 sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22
 ```
 
-Releases up to 2.0.3 also carried a cosign signature; `signatures/cosign.pub` stays in the
-repository so those releases remain verifiable. Later releases do not use it.
+`signatures/cosign.pub` is kept only to verify releases up to 2.0.3, which carried
+a cosign signature. 3.0.x does not use it.
 
 Verify from `master`, not from a release tag: signatures are committed after the
 tag they sign.
@@ -449,6 +457,8 @@ docker buildx build --builder hf-repro --no-cache --provenance=false \
   --platform linux/amd64,linux/arm64 --build-context inputs=./inputs \
   --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
   --output type=oci,dest=hf.tar,rewrite-timestamp=true .
+# print the image index digest; it must equal the signed digest above
+tar -xOf hf.tar index.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["manifests"][0]["digest"])'
 ```
 
 Building the arm64 half on an x86_64 machine needs QEMU user emulation
@@ -470,8 +480,10 @@ plaintext.
 # Option A: the vanity generator built into the image (mkp224o, pinned and
 # hash-checked in the Dockerfile). Pull the image while online, then on the
 # air-gapped machine. The generator container itself also runs with no network:
-hiddenforge vanity --prefix myprefix --name myapp --keys ./keys --bench   # how long?
-hiddenforge vanity --prefix myprefix --name myapp --keys ./keys           # writes ./keys/myapp/
+hiddenforge vanity --prefix ab --name myapp --keys ./keys --bench   # how long?
+hiddenforge vanity --prefix ab --name myapp --keys ./keys           # writes ./keys/myapp/
+
+# A prefix of 6 or more characters takes minutes to days.
 
 # Option B: run Tor once on an air-gapped machine, let it generate
 # keys, copy the service directory out, then wipe the machine.
@@ -520,7 +532,8 @@ bring it back.** Back it up first if you may want the address again. The
 directory is not yours to copy or delete: its service folders belong to the
 container's tor user (uid 100) under Docker, or to one of your subordinate uids
 under rootless Podman, so a plain `cp -r` copies nothing. `hiddenforge backup`
-reads them and writes one encrypted file (it asks for a passphrase):
+reads them and writes one encrypted file (it asks for a passphrase). It needs
+`age` (interactive) or `gpg` installed on the host:
 
 ```bash
 sudo hiddenforge backup --keys ./tor-keys --out ./keys-backup.tar.age             # Docker
@@ -675,7 +688,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 
 | Layer | Mechanism |
 |---|---|
-| Minimal image | DHI `static` base, unchanged, plus Tor, its libraries and one binary. No shell, package manager or interpreter; no setuid file |
+| Minimal image | DHI `static` base, unchanged, plus Tor, its libraries, the `hiddenforge` binary and the mkp224o vanity generator. No shell, package manager or interpreter; no setuid file |
 | Syscall filtering | Engine default seccomp profile, with Tor's `Sandbox 1` stacked under it |
 | Filesystem confinement | Landlock where the kernel supports it (otherwise the start-up log says it was not applied): the supervisor confines itself after start-up; each helper gets a stricter domain, with TCP denied on Landlock ABI 4 (Linux 6.7) or later, and a helper whose domain cannot be built is not started |
 | Privilege drop | Tor and the guard monitors run as uid 100 with no capabilities. The supervisor keeps only what republishing the address needs: measured `CapEff 0xc2` under Docker, `0xc0` under rootless Podman, and no `CAP_KILL` |
@@ -692,7 +705,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 | Key-volume tampering | Privileged start-up chown/chmod refuse to follow symlinks out of the hidden-service directory |
 | No relay or exit | Relay code compiled out of Tor; `ClientOnly 1`, `ExitPolicy reject *:*` |
 | Input validation | All environment variables validated before the torrc is written |
-| Supply chain | Offline build from locked, signature-checked inputs; reproducible; zero known vulnerabilities from two scanners when each release was built |
+| Supply chain | Offline build from locked, signature-checked inputs; reproducible; 3.0.2 had 0 findings from trivy and grype, at every severity, on 2026-12-03 |
 | Host isolation (optional) | Rootless Podman: a container escape lands in an unprivileged host user |
 
 **Tor version: 0.4.9.18**
@@ -710,8 +723,6 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 | [docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md) | The release checks, what each one showed, and what was not tested |
 | [SECURITY.md](SECURITY.md) | Supported versions and how to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | Every release |
-
-The input-integrity check runs nightly. Mutation testing of the Rust runtime runs on request.
 
 ## License
 

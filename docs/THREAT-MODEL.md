@@ -3,8 +3,7 @@
 This is the in-repo threat model. It is deliberately concrete: every control
 names where it lives in the code, and every limit says what it does not cover.
 The wiki's Security Model page is the prose companion; this is the engineering
-one. Last checked against release 3.0.0 on 2026-11-09; the image-verification and
-release-signing text was updated on 2026-12-03 for 3.0.2. In 3.0 the runtime is the
+one. It describes release 3.0.2. In 3.0 the runtime is the
 Rust crate `hiddenforge-rs/`; the 2.x Python sources (`reference/entrypoint.py`,
 `healthcheck.py`, `vanity.py`) stay in the repository only as the reference the
 crate is tested against, and do not ship.
@@ -32,7 +31,7 @@ crate is tested against, and do not ship.
 | Base-image vendor | Docker Inc. builds the base image and rebuilds its packages (dhi.io/apk), so these binaries are Docker's builds, not Alpine's. One company, under one jurisdiction, that can be compelled | Digest pin, signature and provenance checks before adoption, a diff on every base update, an independent second scanner |
 | The project's own registry | A compromised sambent.dev serves different blobs for the mirrored base or the archived inputs | Every input is consumed by a digest or hash pinned in the repository, so a swapped blob fails the build |
 | A stolen release-signing key | Signs a malicious image as the maintainer | See "The release-signing key" below |
-| A tampered wizard | Writes a malicious deploy script that the operator then runs | Check its hash against the signed release; the browser wizard cannot reach the network |
+| A tampered wizard | Writes a malicious deploy script that the operator then runs | Compare its hash with the copy at the release tag. The tag is not signed, so this detects corruption, not a compromised forge |
 | The operator | Makes a mistake | Validators, `doctor`, `status`, `dropped_mappings` |
 
 ## Trust boundaries and the control at each one
@@ -98,8 +97,8 @@ bytes.
 
 **Image verification.** `verify-image` trusts the signer keys pinned in the CLI
 (`PINNED_ALLOWED_SIGNERS`, `PINNED_MLDSA87_PUB_SHA256`, `PINNED_MLDSA_PUB_SHA256`), never the keys shipped in
-the signature directory it is checking: before this was fixed, a directory with a
-substituted key and a matching signature verified as `VERIFIED`, complete. Both
+the signature directory it is checking, so a directory with a substituted key
+and a matching signature is refused. Both
 halves of the hybrid signature are required unless the operator passes
 `--allow-classical-only` or `--allow-pq-only` to accept one half missing; a
 present-but-wrong signature is never excused, and both flags together still
@@ -147,14 +146,9 @@ identity. The README has the operational version of this list.
   Containment comes from the capability set, `no-new-privileges`, `read_only` and
   Landlock, all but the last verified by `doctor`. No-root mode removes it.
 - **Two stacked seccomp filters.** Tor installs its own in-process filter
-  (`Sandbox 1`), which covers **Tor alone** -- not the supervisor, not the
-  monitors. The runtime's default profile is therefore left in place and stacks
-  underneath it: the Tor process runs under two filters, everything else under
-  one. Earlier releases shipped `seccomp=unconfined` on the belief that Tor's
-  sandbox conflicted with it. That was wrong -- it was never reproduced, and a
-  discovery run with the profile in logging mode recorded zero syscalls outside
-  the allow list -- and its real effect was to leave the root supervisor
-  completely unfiltered.
+  (`Sandbox 1`), which covers Tor alone, not the supervisor or the monitors.
+  The engine's default seccomp profile applies; Tor's `Sandbox 1` stacks under
+  it. The Tor process runs under two filters, everything else under one.
 - **L2-only guard pinning by default.** The full L2/L3 sets need a `SETCONF`
   that `Sandbox 1` rejects, so the default keeps the sandbox and vanguards-lite
   (L2, no L3). `HIDDENFORGE_VANGUARDS=full` with `TOR_SANDBOX=0` pins both
@@ -163,7 +157,7 @@ identity. The README has the operational version of this list.
 - **Entry guards persist; the in-memory DataDirectory does not.** Tor's
   `state` file (its chosen entry guards) is saved to the key volume as
   `tor-state` and restored at start, so a restart, which HiddenForge causes on
-  purpose, no longer forces a new guard choice. The file is in plaintext even
+  purpose, does not force a new guard choice. The file is in plaintext even
   under key encryption at rest: someone holding the volume learns the service's
   guards, which narrows where to watch, but not its key. Everything else in the
   DataDirectory (the consensus, descriptors) is still fetched fresh at start.
@@ -177,13 +171,14 @@ identity. The README has the operational version of this list.
 - **Multi-arch.** The image is one two-platform index (amd64 and arm64). The
   arm64 half is built under qemu emulation and reproduces to the same index
   digest. In a full-system arm64 VM (Debian 13, aarch64 kernel 6.12, emulated
-  CPU) the shipped compose file brought it healthy in 62 seconds with Tor at uid
+  CPU) the shipped compose file brought it ready in 29 seconds with Tor at uid
   100, no capabilities and both seccomp filters loaded, and it served HTTP 200
   over Tor. It has not run on real ARM hardware.
   See `docs/PRODUCTION-READINESS.md`.
 - **Testing limits.** The Rust runtime has unit tests, differential tests against
   the 2.x reference, one cargo-mutants run over the whole crate (2026-11-08:
-  1,286 of 2,748 mutants caught; the misses were all closed by tests, later code
+  2,748 mutants, 1,286 caught, 1,246 missed, 20 timed out, 196 could not be
+  built; the misses, sorted into 179 items, were all closed by tests, later code
   changes or written reasons) and live end-to-end tests. The Python CLI has only
   a small fixed mutation spot-check. It has not been
   fuzzed, fault-injected or soak-tested over long periods. The parts that only
@@ -196,8 +191,8 @@ identity. The README has the operational version of this list.
 ## Key backup and at-rest encryption
 
 **The key IS the address.** Losing `hs_ed25519_secret_key` loses the `.onion`
-permanently: there is no recovery, no reset, and no reissue. Everything below is
-about protecting a copy of it, and none of it changes that sentence.
+permanently. Losing the key loses the address for good. Everything below is
+about protecting a copy of it, and none of it changes that.
 
 The backup path is `hiddenforge backup` and the offline envelope tools;
 `backup`/`encrypt-key` write an authenticated encrypted tar of the key volume.
@@ -211,7 +206,7 @@ nothing is written).
 
 **The passphrase is the entire security of the backup, and the KDF does not help
 as much as an operator might assume.** For scripted use the tool is gpg (age
-needs an interactive terminal), and its key-derivation parameters, read back out of a real ciphertext rather than assumed:
+needs an interactive terminal), and its key-derivation parameters, from a real ciphertext:
 
 ```
 :symkey enc packet: version 5, cipher 9, aead 2, s2k 3, hash 10, ...
@@ -299,7 +294,7 @@ back where it came from. `show`, `status` and `doctor` read only public files.
 
 See [COMPLIANCE.md](COMPLIANCE.md): one row per control of NIST SP 800-190,
 SP 800-218, selected SP 800-53r5, SP 800-57, SLSA and the CIS Docker Benchmark,
-each with its evidence and an honest Met, Partial or Not met. "Mapped to",
+each with its evidence and a status of Met, Partial or Not met. "Mapped to",
 never "certified": no assessor has reviewed it.
 
 ## The 3.0 trust boundaries
@@ -313,8 +308,9 @@ refuses it, so the only way a malicious base gets in is through an update this
 project chooses to adopt. Before every adoption: verify Docker's signature and
 provenance, diff the package list and the binaries against the previous base,
 scan with two scanners, and record the result. The limit, stated plainly: a
-reproducible build proves this project's build was not tampered with. It proves
-nothing about a base that was malicious when it was signed. A vendor that is
+reproducible build lets others confirm the published digest matches the tagged
+source and locked inputs. It proves nothing about a base that was malicious when
+it was signed. A vendor that is
 compelled to ship a signed, malicious update and does so is not caught by any
 control here, beyond the diff on update. The base digest is published with each
 release, so others can watch it too.
@@ -350,11 +346,13 @@ authenticated by anything, so only tagged, signed releases are meant to be run.
 
 ### The wizards
 
-- **Browser wizard:** one local HTML file, opened from disk, with no server. A
-  Content-Security-Policy blocks every network request, so even tampered code
-  inside it cannot send anything anywhere. Its output is a deploy script that
-  the operator runs, so a tampered copy means a tampered script: check the
-  file's hash against the signed release before using it.
+- **Browser wizard:** one local HTML file, opened from disk, with no server. It
+  is not signed. Its Content-Security-Policy is inside the file, so it blocks
+  network requests from the page as built but does not protect a tampered file.
+  Its output is a deploy script that the operator runs, so a tampered copy
+  means a tampered script. Compare the file's hash with the copy at the release
+  tag on the same forge: the tag is not signed, so this detects corruption, not
+  a compromised forge.
 - **Terminal wizard:** `hiddenforge setup`. The same command exists in the
   signed image (`docker run --rm --network none <image> setup ...`), where the
   image signature covers it, and as the host CLI in the tagged source.
@@ -370,9 +368,8 @@ operators who choose it, this removes "Root at PID 1" from the residual risks.
 ### Key encryption at rest (opt-in)
 
 The secret key is stored encrypted on the volume and decrypted into a tmpfs (RAM)
-at every start. This replaces the earlier position that decrypt-at-boot is
-theatre. That position is correct only when the passphrase sits next to the key.
-What it protects: the volume, a disk or a backup taken while the service is not
+at every start. Decrypting at boot is worth little when the passphrase sits next
+to the key. What it protects: the volume, a disk or a backup taken while the service is not
 running, as long as the passphrase is supplied from somewhere else. What it does
 not protect: a running host, where the key is in memory, or a passphrase file
 stored on the same disk. The passphrase is needed at every start, and

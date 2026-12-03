@@ -1,4 +1,4 @@
-# HiddenForge: production-ready compose file
+# HiddenForge compose file (Docker)
 #
 # USAGE:
 #   1. Copy this file and make the two edits marked <-- EDIT (the service name
@@ -40,13 +40,9 @@ services:
       - SETGID       # drop from root to the tor group to run the Tor daemon
     security_opt:
       - no-new-privileges:true     # prevent privilege escalation via setuid
-      # NO seccomp=unconfined. Tor's Sandbox 1 is an IN-PROCESS filter covering
-      # Tor alone, so running unconfined left the root supervisor with no
-      # syscall filter for the container's whole life. Docker's default profile
-      # stacks underneath Tor's (measured: two filters on the Tor process), and
-      # a discovery run with the profile in SCMP_ACT_LOG mode recorded ZERO
-      # syscalls outside its allow list. The earlier clone3/statx justification
-      # here was wrong; it was never reproduced.
+      # The engine's default seccomp profile applies; Tor's Sandbox 1 stacks
+      # under it (two filters on the Tor process). Do not set seccomp=unconfined:
+      # Tor's filter covers Tor alone, so the supervisor would run unfiltered.
       - apparmor=docker-default    # explicit: keep Docker's default AppArmor MAC
     read_only: true                # container filesystem is read-only
     tmpfs:
@@ -71,7 +67,7 @@ services:
         hard: 8192
       # NOTE: `nproc` is deliberately NOT set here. RLIMIT_NPROC is counted per
       # HOST uid, and the tor user is uid 100, which other containers share
-      # (i2pforge's i2pd is also uid 100). On a host already running >= the
+      # (other containers such as i2pd also use uid 100). On a host already running >= the
       # limit as uid 100, the drop to the tor user (setuid) fails with EAGAIN ("Resource
       # temporarily unavailable") and Tor never starts. The only symptom is a
       # restart loop with no logs. Fork-bomb containment comes from

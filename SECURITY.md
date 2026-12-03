@@ -13,9 +13,7 @@
 
 **Do not open a public issue for security vulnerabilities.**
 
-Report privately by email to the maintainer; contact details are on the
-[maintainer's profile](https://sambent.dev/sam). Encrypt sensitive reports with
-the maintainer's published key where possible.
+Report privately by email to sam@sambent.com.
 
 Please include:
 - Description of the vulnerability
@@ -60,7 +58,8 @@ address needs. Measured: `CapEff 0xc2` (`DAC_OVERRIDE`, `SETUID`, `SETGID`) unde
 the Docker compose file and `0xc0` under the Podman one; Tor and the monitors hold
 no capabilities at all, and the supervisor holds no `CAP_KILL`. Where the kernel
 supports Landlock it confines itself with it (the start-up log says `Landlock
-enforced (ABI n)` or `Landlock not applied`), and it never touches the network. If you can hand the key
+enforced (ABI n)` or `Landlock not applied`). It opens no TCP connections of
+its own; it does DNS lookups for backend names. If you can hand the key
 directory to uid 100 yourself, `hiddenforge setup --no-root` starts the container
 as uid 100 with no capabilities, and nothing ever runs as root.
 
@@ -94,8 +93,9 @@ What 3.0.x does not have, so that nobody assumes it does:
 - **Commits are not signed.** Only tagged, signed releases are meant to be run.
 - **Not fuzzed, fault-injected or soak-tested.** The Rust runtime has unit
   tests, differential tests against the 2.x reference, one cargo-mutants run over
-  the whole crate (2026-11-08: 1,286 of 2,748 mutants caught; the 1,246 misses
-  were all closed by tests, later code changes or written reasons), Miri over the
+  the whole crate (2026-11-08: 2,748 mutants, 1,286 caught, 1,246 missed, 20
+  timed out, 196 could not be built; the misses, sorted into 179 items, were all
+  closed by tests, later code changes or written reasons), Miri over the
   tests that need no system call, and live end-to-end tests. The Python operator
   CLI has only a small fixed mutation spot-check. The supervisor
   loop and the Landlock set-up are covered by the live tests only.

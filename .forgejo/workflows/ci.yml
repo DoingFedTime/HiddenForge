@@ -7,12 +7,12 @@
 # .github/workflows for compatibility).
 #
 # Jobs target the self-hosted runner labelled `docker`. Publishing the built
-# image and signing its digest are separate, deliberate local steps (signing
-# needs a hardware key), so they are not in this file.
+# image and signing its digest are separate, deliberate local steps (signing is
+# done locally by the maintainer), so they are not in this file.
 #
 # TRUST BOUNDARY: the runner is HOST-MODE, so a job executes as the operator on
 # the workstation. Every job therefore carries a guard that runs only for a
-# push or for a pull request whose head is THIS repository -- a fork PR must
+# push or for a pull request whose head is THIS repository: a fork PR must
 # never get host code execution. The guard is fail-closed: if the context does
 # not expose `pull_request.head.repo`, the job is skipped rather than run.
 #
@@ -41,8 +41,8 @@ on:
   push:
     branches: ["**"]
     # Tags too: tagging is the release trigger, and the live E2E must run against
-    # the tagged commit. Do not publish the image until this run is green --
-    # a tag whose CI never ran (or failed) must not become an image.
+    # the tagged commit. Do not publish the image until this run is green: a tag
+    # whose CI never ran (or failed) must not become an image.
     tags: ["v*"]
   pull_request:
   schedule:
@@ -101,10 +101,9 @@ jobs:
       - name: lint + type toolchain
         run: |
           python3 -m venv --clear /tmp/hf-lint
-          # pytest and hypothesis are REQUIRED, not optional: typecheck.sh
-          # checks tests/ as well as the sources (that is the point of it), and
-          # without them mypy reports 12 import-not-found errors and the job
-          # fails. Locally this was invisible because the dev venv has them.
+          # pytest and hypothesis are required: typecheck.sh checks tests/ as
+          # well as the sources, and mypy reports import-not-found errors
+          # without them.
           #
           # --require-hashes with requirements-ci.txt: the tooling that JUDGES
           # the image is fetched with the same integrity as the image's own
@@ -219,18 +218,15 @@ jobs:
           set -euo pipefail
           docker run --rm sambent.dev/sam/hiddenforge:ci version --json
           docker run --rm sambent.dev/sam/hiddenforge:ci info --json > /dev/null
-          # The tor user must be able to read everything the image ships for it
-          # (2.1.1 shipped a 0644 /opt/hiddenforge that only root could enter).
+          # The tor user must be able to read everything the image ships for it.
           docker run --rm --user 100:101 sambent.dev/sam/hiddenforge:ci info --json > /dev/null
 
       - name: vanity generator smoke (result matches the prefix)
         run: |
-          # A FRESH directory per run, not a fixed /tmp path. On a
-          # self-hosted runner /tmp survives between jobs, so the second run
-          # found the first run's key and `vanity` refused it -- correctly, a
-          # key IS the .onion address and there is no recovery -- and the job
-          # failed for a reason that had nothing to do with the commit. Passing
-          # --force instead would have hidden exactly the refusal worth having.
+          # A fresh directory per run, not a fixed /tmp path: /tmp survives
+          # between jobs on a self-hosted runner, and `vanity` refuses to
+          # overwrite an existing key (the key is the .onion address). The
+          # step does not pass --force, so that refusal stays tested.
           KEYS=$(mktemp -d)
           chmod 700 "$KEYS"
           trap 'find "$KEYS" -mindepth 1 -delete 2>/dev/null || :; rmdir "$KEYS" 2>/dev/null || :' EXIT
@@ -286,8 +282,7 @@ jobs:
 
       - name: grype image (a second scanner, a second database)
         run: |
-          # trivy reported 0 for 2.1.6 while grype found 19: one scanner's
-          # database is a blind spot, so both must agree on zero.
+          # Each scanner has its own database, so both must report zero.
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
             sambent.dev/sambent/hf-tools-grype@sha256:6a36234da13f9faa327306ac0b3dab3405cfa2b4eb20c8f904125a8707863913 \
             docker:sambent.dev/sam/hiddenforge:ci --fail-on negligible
@@ -332,13 +327,10 @@ jobs:
   reproducibility:
     name: reproducibility
     timeout-minutes: 30
-    # Reproducibility silently regresses; the first person to notice is then a
-    # verifier deciding whether it is a build bug or an attack. This builds the
-    # checked-out commit twice, each time from a fresh clone made under a
-    # different umask (007, then the common 022), and compares the OCI index
-    # digests. Two builds of the one checkout under one umask cannot see a file
-    # mode leaking from the builder's environment into a layer, which is
-    # exactly how 2.1.0 failed to reproduce for a builder with umask 022.
+    # Builds the checked-out commit twice, each time from a fresh clone made
+    # under a different umask (007, then the common 022), and compares the OCI
+    # index digests. Two builds under one umask cannot see a file mode leaking
+    # from the builder's environment into a layer.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: docker
     steps:
@@ -352,10 +344,8 @@ jobs:
           SDE="$(git log -1 --format=%ct)"
           scratch="$(mktemp -d)"
           # Its own builder, never the host's current one. The OCI exporter
-          # needs the docker-container driver, and which builder is "current"
-          # is machine state other projects change: this job passed while a
-          # neighbour's builder happened to be selected and failed once the
-          # default (docker driver) was. Same BuildKit as signatures/README.md.
+          # needs the docker-container driver, and which builder is current is
+          # host state. Same BuildKit as signatures/README.md.
           builder="hf-repro-$$"
           docker buildx create --name "$builder" --driver docker-container \
             --driver-opt image=sambent.dev/sambent/hf-tools-buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f >/dev/null
@@ -394,11 +384,10 @@ jobs:
     name: inputs-integrity (nightly)
     timeout-minutes: 20
     # 3.0 builds from an archive of exactly the inputs a release used, so an
-    # upstream pruning a version can no longer break the build (it broke 2.x
-    # five times). What still needs watching daily: that the archive is intact
-    # and still verifies against its publishers' signatures, and whether Tor
-    # Project has released a newer stable (old Tor is the risk; bumping is a
-    # reviewed decision, so a newer release is reported, not applied).
+    # upstream pruning a version cannot break the build. Checked daily: that
+    # the archive is intact and still verifies against its publishers'
+    # signatures, and whether Tor Project has released a newer stable (a newer
+    # release is reported, not applied).
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: docker
     steps:

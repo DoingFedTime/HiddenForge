@@ -23,7 +23,7 @@ tests happen.
 | `reproducibility` | clones the commit twice, once under umask 007 and once under 022, and builds each with `--no-cache` for `linux/amd64` on a BuildKit builder of its own (pinned by digest, removed afterwards), never the host's current one; fails if the OCI index digests differ. The two-platform release digest is reproduced by hand before signing |
 | `inputs-integrity (nightly)` | `scripts/build_inputs.py verify` over the archived inputs (lock, signatures, checksums), and a warning when Tor has published a newer stable than the one the build pins. Schedule/dispatch only |
 
-Every job has a `timeout-minutes` so a hung step cannot hold the single runner: lint 20, unit 30, build-and-test 30, security 30, reproducibility 30, inputs-integrity 20. `inputs-integrity` runs only on schedule or dispatch, so a green push run does not include it. Mutation testing of the Rust runtime is run on request, outside CI.
+Every job has a `timeout-minutes` so a hung step cannot hold the single runner: lint 20, unit 30, build-and-test 30, security 30, reproducibility 30, inputs-integrity 20. `inputs-integrity` runs only on schedule or dispatch, so a green push run does not include it. The input-integrity check runs nightly. Mutation testing is run by hand.
 
 **The inputs.** The build needs the input archive, which is not in the
 repository (it is tens of megabytes of packages). The runner reads its path from
@@ -44,16 +44,16 @@ are deliberate local steps on the maintainer's machine:
   recipe in `signatures/README.md`, scan it, and push the same digest to
   `sambent.dev` and Docker Hub
 - publish the input archive (`scripts/build_inputs.py pack`) beside the release
-- sign the index digest with ML-DSA-87, and SSH-FIDO2 on a hardware key when it is
-  available
+- sign the index digest with the maintainer's ML-DSA keys, which are kept as
+  files (see `signatures/README.md`); no hardware signature is published for 3.0.x
 
-The hardware signature needs the physical key, so it can never run in CI.
+Signing is done locally by the maintainer and never in CI.
 
 ### A tag is the release gate
 
 Pushing a `v*` tag runs every job except `inputs-integrity` (schedule and dispatch only), including the live acceptance suite
 in `build-and-test`. **Do not publish an image until that run is green on
-the tagged commit** -- a tag whose CI never ran, or failed, must not become an
+the tagged commit.** A tag whose CI never ran, or failed, must not become an
 image. The `reproducibility` and `security` jobs run on a tag too, so the released
 bits are reproducible and scanned at the moment they are tagged.
 
@@ -77,19 +77,9 @@ docker run --rm -e MYAPP_TOR_SERVICE_HOSTS=80:10.0.0.2:8080 \
 HIDDENFORGE_E2E=1 .venv/bin/python -m pytest tests/test_e2e_live.py -v
 ```
 
-## Running the workflow locally (and why you should)
+## Running the workflow locally
 
-A workflow that has never been executed is not a workflow. Every job here was
-first run for real with `forgejo-runner exec`, in host mode, and that is how the
-following got found and fixed, none of which any amount of reading had surfaced:
-
-- `lint` failed: its tool venv had `ruff` + `mypy` but not `pytest`/`hypothesis`,
-  which `scripts/typecheck.sh` needs because it checks `tests/` too.
-- `lint` failed to fetch `hadolint/hadolint-action`: it does not exist on
-  `code.forgejo.org`, and short action names resolve against the instance's
-  `DEFAULT_ACTIONS_URL`; the step now runs hadolint from the project's own registry, pinned by digest.
-- `build-and-test`'s torrc smoke test was a folded YAML plain scalar, so its
-  backslash-continuation mangled the script path and the step could never pass.
+Every job can be run on this machine with `forgejo-runner exec`, in host mode:
 
 ```
 # If a runner daemon is running on this machine, stop it first: it holds the

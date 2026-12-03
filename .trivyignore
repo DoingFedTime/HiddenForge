@@ -3,10 +3,10 @@
 # entry expires so it gets looked at again.
 #
 # AVD-DS-0002 / DS002: Dockerfile has no USER instruction.
-#   The container MUST start as root: the entrypoint chowns the operator's key
-#   bind mount and then drops to the `tor` user. A non-root USER
-#   makes both impossible. The network-facing processes run as `tor`; `doctor`
-#   verifies the capability set and no-new-privileges. See SECURITY.md.
+#   The default mode needs root at start-up to hand the key mount to the tor
+#   user (see SECURITY.md); `setup --no-root` runs without it. The
+#   network-facing processes run as `tor`; `doctor` verifies the capability set
+#   and no-new-privileges.
 AVD-DS-0002 exp:2027-03-01
 DS002 exp:2027-03-01
 

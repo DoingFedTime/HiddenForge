@@ -16,22 +16,11 @@ source = ["entrypoint"]
 
 [tool.coverage.report]
 show_missing = true
-# Coverage floor: CI fails if the pure-surface coverage regresses below this.
-# `source` is entrypoint.py only. The uncovered remainder is the privileged
-# startup that cannot run on the host (chown/chmod of /etc/tor and the data dir,
-# su-exec wiring), exercised by the container smoke test and the live E2E suite.
-# The CLI (scripts/hiddenforge), vanity.py and healthcheck.py have their own
-# suites in tests/test_cli.py, tests/test_vanity.py and tests/test_backup.py but
-# are not in `source`.
-#
-# The measured number is emitted by CI as coverage.json / coverage.txt (see the
-# unit job and scripts/coverage_summary.py), never written here. The floor was
-# 48 against 57.9% -- ten points of room for a silent regression; covering the
-# supervision loop took it to ~76%, and the floor moved up with it.
+# Coverage floor: CI fails if coverage falls below this. Coverage measures the
+# 2.x reference only (`source` is entrypoint.py); the Rust runtime and the
+# operator CLI are covered by their own suites. CI writes the measured number to
+# coverage.json / coverage.txt (see scripts/coverage_summary.py).
 fail_under = 72
-# The supervision loop / signal handler / Vanguards management are integration
-# surface, not unit surface. They are excluded from the unit coverage gate
-# rather than faked with mocks.
 exclude_lines = [
     "pragma: no cover",
     "if __name__ == .__main__.:",
