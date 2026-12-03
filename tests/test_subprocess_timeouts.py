@@ -19,7 +19,7 @@ from loader import repo_root
 # baseline, which aborts the run and leaves every mutant with no tests to run.
 # repo_root() walks up to the directory that actually holds scripts/hiddenforge.
 REPO = repo_root(__file__)
-FILES = [REPO / "entrypoint.py", REPO / "scripts" / "hiddenforge"]
+FILES = [REPO / "reference" / "entrypoint.py", REPO / "scripts" / "hiddenforge"]
 
 CALL_RE = re.compile(r"subprocess\.(?:run|Popen)\(")
 

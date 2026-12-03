@@ -24,7 +24,7 @@ everything else was already the newest. grype reports 0 findings on the result.
 | Tor | 0.4.9.18 | Tor Project release tarball, compiled in the build | The whole point. Relay and directory-authority code compiled out |
 | `hiddenforge` | 3.0.2 | `hiddenforge-rs/` in this repository | Entrypoint, supervisor, in-image CLI, healthcheck, guard monitors |
 | mkp224o | commit `5172c0fd` | vendored source, `vendor/` | Vanity address generator. Static binary, CC0-1.0 |
-| `libcrypto3`, `libssl3` | 3.5.10-r2 (3.0.2; 3.0.1 ships 3.5.9-r1) | DHI apk | Tor's OpenSSL; also the key-sealing cipher |
+| `libcrypto3`, `libssl3` | 3.5.10-r2 | DHI apk | Tor's OpenSSL; also the key-sealing cipher |
 | `libevent` | 2.1.13-r0 | DHI apk | Tor's event loop |
 | `zlib` | 1.4-r0 | Alpine main | Tor's directory decompression. Alpine's build: DHI's 1.3.2-r2 carries CVE-2026-4738 (fixed by backport, but scanners report it). The DHI index now also lists a 1.4-r0 under the same name; the Dockerfile takes Alpine's copy by the `@alpine` tag (3.0.2) |
 | `zstd-libs` | 1.6.0-r1 | DHI apk | Tor's directory compression |

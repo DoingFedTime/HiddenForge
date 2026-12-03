@@ -26,7 +26,7 @@ RUST = Path(
     or REPO / "hiddenforge-rs" / "target" / "release" / "hiddenforge"
 )
 PY_CLI = REPO / "scripts" / "hiddenforge"
-PY_VANITY = REPO / "vanity.py"
+PY_VANITY = REPO / "reference" / "vanity.py"
 FAKE = REPO / "tests" / "fake_mkp224o.py"
 
 needs_rust = pytest.mark.skipif(

@@ -21,7 +21,7 @@ release without it by default, and accepts with `--allow-pq-only`, reporting
 |---|---|
 | `hiddenforge.digest` | The signed text: the 3.0.2 image index digest |
 | `hiddenforge.digest.mldsa87` | ML-DSA-87 signature over `hiddenforge.digest` |
-| `sambent-mldsa87.pub` | The maintainer's ML-DSA-87 public key (its SHA-256 is pinned in `scripts/hiddenforge` from 3.0.2) |
+| `sambent-mldsa87.pub` | The maintainer's ML-DSA-87 public key (its SHA-256 is pinned in `scripts/hiddenforge`) |
 | `hiddenforge.digest.mldsa` | ML-DSA-65 signature over `hiddenforge.digest` |
 | `sambent-mldsa.pub` | The maintainer's ML-DSA-65 public key (its SHA-256 is pinned in `scripts/hiddenforge`) |
 | `allowed-signers` | Every SSH key that has signed a release, for `ssh-keygen -Y verify` |
@@ -33,7 +33,7 @@ The last four are not release signatures: they are the keys
 `scripts/build_inputs.py` checks the build inputs against. Each was compared with
 its publisher's own copy before it was pinned.
 
-`cosign.pub` at the repository root verifies releases up to 2.0.3 only. It is not
+`cosign.pub` in this directory verifies releases up to 2.0.3 only. It is not
 used for 2.0.4 or later.
 
 **Verify from master, not from the tag.** Signing an image needs the tag to exist
@@ -128,8 +128,7 @@ to phone home to:
 
 Check the keys before trusting a result. Signature files verify against
 whatever public key sits beside them, so the keys are the trust anchor and must
-match these values, which are also pinned in `scripts/hiddenforge` (the ML-DSA-87
-hash from 3.0.2):
+match these values, which are also pinned in `scripts/hiddenforge`:
 
 ```
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4

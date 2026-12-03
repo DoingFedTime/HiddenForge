@@ -5,7 +5,7 @@ names where it lives in the code, and every limit says what it does not cover.
 The wiki's Security Model page is the prose companion; this is the engineering
 one. Last checked against release 3.0.0 on 2026-11-09; the image-verification and
 release-signing text was updated on 2026-12-03 for 3.0.2. In 3.0 the runtime is the
-Rust crate `hiddenforge-rs/`; the 2.x Python sources (`entrypoint.py`,
+Rust crate `hiddenforge-rs/`; the 2.x Python sources (`reference/entrypoint.py`,
 `healthcheck.py`, `vanity.py`) stay in the repository only as the reference the
 crate is tested against, and do not ship.
 

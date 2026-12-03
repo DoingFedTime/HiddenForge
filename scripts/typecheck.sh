@@ -16,9 +16,9 @@ tmp="${TMPDIR:-/tmp}/hiddenforge-cli-typecheck.py"
 cp scripts/hiddenforge "$tmp"
 
 MYPYPATH=. exec "$MYPY" \
-    entrypoint.py \
-    healthcheck.py \
-    vanity.py \
+    reference/entrypoint.py \
+    reference/healthcheck.py \
+    reference/vanity.py \
     scripts/build_inputs.py \
     scripts/check_manifest.py \
     scripts/coverage_summary.py \

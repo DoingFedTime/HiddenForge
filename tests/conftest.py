@@ -9,10 +9,12 @@ import sys
 
 import pytest
 
-# Make entrypoint.py importable regardless of where pytest is invoked from.
+# Make the 2.x reference (reference/entrypoint.py, healthcheck.py, vanity.py)
+# importable regardless of where pytest is invoked from.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+_REFERENCE = os.path.join(_REPO_ROOT, "reference")
+if _REFERENCE not in sys.path:
+    sys.path.insert(0, _REFERENCE)
 
 # Make the shared test helper (tests/directives.py) importable.
 _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))

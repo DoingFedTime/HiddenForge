@@ -54,7 +54,7 @@ network-isolated and never exposed to the internet.
 The compose file pulls `:latest`. Run `hiddenforge verify-image` before you
 deploy, and pin the verified digest if you want a deployment that never moves.
 
-**What it is:** a hardened Tor onion service container. Tor 0.4.9.18 (3.0.2; 3.0.1 has 0.4.9.17), compiled
+**What it is:** a hardened Tor onion service container. Tor 0.4.9.18, compiled
 from Tor Project's signed source, on Docker Hardened Images' minimal `static`
 base, with Tor's vanguards-lite pinned on and native bandguards and rendguard
 attack detectors. The image holds Tor, its libraries and one small Rust binary:
@@ -108,9 +108,7 @@ The generated `./deploy/deploy.sh` does step 2 and waits for the address. It run
 from its own folder (it changes into it) and reads your own `compose.yml` from
 there, so every command `setup` prints, and the `merge` command in
 `hiddenforge.json`, starts in that folder. `./tor-keys` always means that folder's
-`tor-keys`, not one in the directory you ran `setup` from. (From 3.0.2. Before
-that, `merge` and the printed commands assumed your `compose.yml` was in the
-current directory.)
+`tor-keys`, not one in the directory you ran `setup` from.
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
 or later, standard library only, nothing to `pip install`. Install it where
@@ -193,8 +191,8 @@ The only two edits you need to make are flagged with `<-- EDIT`.
 > no longer include the old IP, it exits and the restart policy starts the
 > container again with a fresh lookup. The `.onion` address does not change.
 >
-> Measured on 3.0.1: after the backend moved to a new IP the container restarted
-> 61 seconds later and served the same address again at 77 seconds, and a backend
+> Measured on 3.0.2: after the backend moved to a new IP the container restarted
+> 60 seconds later and served the same address again at 71 seconds, and a backend
 > that was simply down for two and a half minutes caused no restart at all. A
 > backend whose name does not resolve when the container starts (after a host
 > reboot the runtime starts containers in no particular order) is watched the same
@@ -228,7 +226,7 @@ no shell, no Python and no `cat`. Read the address with
 `hiddenforge show --name myapp`, or from `./tor-keys/myapp.onion` on the host.
 The full list is in the [CHANGELOG](CHANGELOG.md).
 
-Four hardening options are new in 3.0, all off by default:
+Four hardening options, all off by default:
 
 | Option | What it does | How |
 |---|---|---|
@@ -249,8 +247,7 @@ fragment is never edited by hand. If you wrote your own compose file, remove the
 `HIDDENFORGE_KEY_PASSPHRASE_FILE` line and the passphrase secret from it. With `--no-root` under
 rootless Podman the passphrase file belongs to the tor user's subuid; the
 CLI reads it for you, and `podman unshare cat ./key-passphrase.txt` copies it
-for a backup. (The CLI reads it through `podman unshare` from 3.0.2; the 3.0.1
-CLI cannot read that file as the host user.)
+for a backup.
 
 ### Full vanguards
 
@@ -369,9 +366,7 @@ The files are in `signatures/`.
 
 The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
 **ML-DSA-87** (category 5, the parameter set NSA's CNSA 2.0 requires for
-signatures). 3.0.2 is signed with both. 3.0.1 was released with ML-DSA-65; an
-ML-DSA-87 signature over the same 3.0.1 digest was added later, with no change
-to the image. Releases after 3.0.2 will carry ML-DSA-87 only; verifying them needs the CLI from 3.0.2 or later (see
+signatures). 3.0.2 is signed with both; later releases carry ML-DSA-87 only (see
 [SECURITY.md](SECURITY.md#release-signing-keys)). The signing keys are files on
 the maintainer's workstation, which is why the reproducible build below is the
 second check. There is no hardware
@@ -420,8 +415,7 @@ The signed digest for 3.0.2 is
 `sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`. Signature
 files verify against whatever public key sits beside them, so the keys are the
 trust anchor. They must match these values, which are also pinned in
-`scripts/hiddenforge` (the `sambent-mldsa87.pub` value from 3.0.2; the 3.0.1
-CLI knows only the ML-DSA-65 key):
+`scripts/hiddenforge`:
 
 ```
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
@@ -430,7 +424,7 @@ sha256sum sambent-mldsa87.pub    # cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b515
 sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22
 ```
 
-Releases up to 2.0.3 also carried a cosign signature; `cosign.pub` stays in the
+Releases up to 2.0.3 also carried a cosign signature; `signatures/cosign.pub` stays in the
 repository so those releases remain verifiable. Later releases do not use it.
 
 Verify from `master`, not from a release tag: signatures are committed after the
@@ -505,9 +499,6 @@ losing your .onion address permanently, with no recovery.
 ---
 
 ## Uninstall
-
-The commands below (`backup`, `restore`) work in 3.0.1. The `README.txt` that
-`setup` writes carries the same steps from 3.0.2.
 
 From the folder holding your compose files, stop and remove the containers. The
 key directory stays:
@@ -663,8 +654,7 @@ What to know before you rely on it:
   `DOCKER_HOST` is needed for them. When several stacks run a `tor` service they
   use the one of the current directory's compose project (or
   `COMPOSE_PROJECT_NAME`); if that does not settle it they stop and list the
-  candidates, and `--container <name>` picks one. (From 3.0.2; the 3.0.1 CLI
-  needs `DOCKER_HOST` set to Podman's socket.)
+  candidates, and `--container <name>` picks one.
 - **There is no healthcheck under Podman.** Rootless Podman 4.9 never restarts a
   container that has one when no systemd user manager is reachable, and this
   container heals itself by exiting and being restarted.
@@ -705,7 +695,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 | Supply chain | Offline build from locked, signature-checked inputs; reproducible; zero known vulnerabilities from two scanners when each release was built |
 | Host isolation (optional) | Rootless Podman: a container escape lands in an unprivileged host user |
 
-**Tor version: 0.4.9.18** (3.0.2; 3.0.0 and 3.0.1 run 0.4.9.17, 2.1.6 runs 0.4.9.15)
+**Tor version: 0.4.9.18**
 
 ## Documentation
 

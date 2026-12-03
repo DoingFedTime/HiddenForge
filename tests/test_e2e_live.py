@@ -171,7 +171,7 @@ def test_vanity_short_prefix_matches(workdir):
     assert hostname == doc["onion"]
     assert ONION_RE.fullmatch(hostname)
     # Independent derivation from the generated public key must agree.
-    vanity = _load(REPO / "vanity.py", "hf_vanity_e2e")
+    vanity = _load(REPO / "reference" / "vanity.py", "hf_vanity_e2e")
     pub = vanity.read_public_key(keys / "v" / "hs_ed25519_public_key")
     assert vanity.derive_onion(pub) == hostname
 
@@ -237,7 +237,7 @@ def test_the_running_container_has_the_posture_the_fragment_promises(workdir):
 
     Measured live, so it is checked from inside the container against /proc.
     """
-    entrypoint = _load(REPO / "entrypoint.py", "hf_entrypoint_e2e")
+    entrypoint = _load(REPO / "reference" / "entrypoint.py", "hf_entrypoint_e2e")
     subprocess.run([str(CLI), "setup", "--backend", "web:80", "--name", "demo",
                     "--keys", "./tor-keys", "--out", str(workdir)],
                    check=True, capture_output=True)

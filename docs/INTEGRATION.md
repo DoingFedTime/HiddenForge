@@ -33,7 +33,7 @@ hiddenforge show --keys ./deploy/tor-keys --name myapp --json
 
 The generated `./deploy/deploy.sh` does step 3 and waits for the address. It runs
 from its own folder (it changes into it, so `./tor-keys` is that folder's) and
-reads your own `compose.yml` from there, not from the directory you ran `setup` in. From 3.0.2, every command setup prints, and the `merge` command
+reads your own `compose.yml` from there, not from the directory you ran `setup` in. Every command setup prints, and the `merge` command
 in `hiddenforge.json`, assumes that same layout: `compose.yml` and
 `compose.service.yml` in the output folder.
 
@@ -373,8 +373,7 @@ swap disabled (measured `memory.swap.max` is 0, else `MemorySwap == Memory`;
 only a warning when the host has no active swap); no published ports; the generated torrc
 still contains every hardening directive (`ClientOnly`, `SafeLogging`,
 `VanguardsLiteEnabled`, PoW, Intro-point DoS, ...); key dir `0700`; secret key
-`0600`; and each key set's `hostname` agrees with its public key. From 3.0.2
-also: the engine reports the container healthy (starting is a warning), and the
+`0600`; each key set's `hostname` agrees with its public key; the engine reports the container healthy (starting is a warning), and the
 container's tor user can enter the key directory (0751 when the host user owns
 it; 0700 fails).
 A container that is not restarted when it exits also FAILs: no engine restart
@@ -417,14 +416,14 @@ Resolves the registry digest with `skopeo` (no pull), compares it to
 `signatures/hiddenforge.digest`, and verifies both halves of the hybrid
 signature over that digest: SSH-FIDO2 (YubiKey, via `ssh-keygen`) and ML-DSA
 (post-quantum, via OpenSSL 3.5 or later). Every ML-DSA signature in the set must
-verify. From 3.0.2, ML-DSA-87 is required except for the releases from 2.0.4 to
+verify. ML-DSA-87 is required except for the releases from 2.0.4 to
 3.0.1 (listed by digest in the CLI), which may carry ML-DSA-65 alone. The
 ML-DSA check uses OpenSSL 3.5 or later, or `pqsign` if it is installed and
 OpenSSL cannot do the key's level. The digest file is read once and the same bytes feed every check.
 
 **The trust anchor is pinned in the CLI**, not read from the signature
 directory: the release signer keys (`PINNED_ALLOWED_SIGNERS`) and the SHA-256 of
-the ML-DSA public keys (`PINNED_MLDSA87_PUB_SHA256` from 3.0.2, `PINNED_MLDSA_PUB_SHA256`). A signature directory whose
+the ML-DSA public keys (`PINNED_MLDSA87_PUB_SHA256`, `PINNED_MLDSA_PUB_SHA256`). A signature directory whose
 keys have been replaced fails, however valid the replaced signatures are. To
 verify an image signed by someone else, name their keys explicitly with
 `--allowed-signers FILE` and/or `--mldsa-pub FILE`; the result then says
@@ -569,7 +568,7 @@ print(addr["onion"], addr["key_path"])
   the service is reachable (under rootless Podman, 2.1.x never writes it; 3.0
   does). Until then, read the address inside the container (below).
 - **`status` says `container not found`**: pass `--container <your-compose-service>`;
-  hiddenforge resolves Compose service labels automatically. From 3.0.2, if
+  hiddenforge resolves Compose service labels automatically. If
   several stacks run the service, the one for the current directory is used, and
   the command stops and lists them when that does not decide it; pass
   `--container NAME` or `cd` into the stack. `show --container NAME` reads an

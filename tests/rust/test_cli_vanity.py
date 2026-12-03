@@ -32,7 +32,7 @@ from test_cli_common import (  # noqa: F401  (scratch is a fixture, used by name
 pytestmark = needs_rust
 
 ADDR = "atdorl67o6q7anir2qm3sly4expi3ywvs2ltw3wl53zezgycohzi2zqd.onion"
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "reference"))
 import vanity
 
 PROG = "hiddenforge vanity"

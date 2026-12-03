@@ -86,7 +86,7 @@ jobs:
             hadolint -c /cfg.yaml --failure-threshold warning - < Dockerfile
       - name: python syntax (the 2.x reference sources, the host CLI, the tools)
         run: |
-          python3 -m py_compile entrypoint.py healthcheck.py vanity.py
+          python3 -m py_compile reference/entrypoint.py reference/healthcheck.py reference/vanity.py
           python3 -m py_compile scripts/hiddenforge scripts/build_inputs.py wizard/build.py
       - name: rust (fmt, clippy with warnings as errors)
         run: |

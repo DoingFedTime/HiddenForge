@@ -59,10 +59,10 @@ select = ["E", "F", "W", "B", "S", "UP", "RUF", "PLW", "SIM", "PERF"]
 #          partial paths resolve against the container's controlled PATH.
 #   PLW0603: the two module-level process handles exist so signal_handler() can
 #          terminate both children; they are the one deliberate use of `global`.
-"entrypoint.py" = ["S110", "S103", "S603", "S606", "S607", "PLW0603"]
+"reference/entrypoint.py" = ["S110", "S103", "S603", "S606", "S607", "PLW0603"]
 # vanity.py runs a FIXED mkp224o argv (no shell, no untrusted input); S105/S108
 # are false positives on a key *filename* constant and the manifest's tmpfs path.
-"vanity.py" = ["S105", "S603", "S606", "S607", "S108"]
+"reference/vanity.py" = ["S105", "S603", "S606", "S607", "S108"]
 # scripts/hiddenforge invokes docker/gpg/age by name with fixed argv (S603/S607),
 # chmods the generated deploy.sh 0755 (S103), names a key file constant (S105),
 # and carries /tmp paths as manifest data (S108).

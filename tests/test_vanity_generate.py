@@ -31,7 +31,7 @@ import pytest
 
 from loader import load_file, source_path
 
-VANITY_PATH = source_path(__file__, "vanity.py")
+VANITY_PATH = source_path(__file__, "reference/vanity.py")
 FAKE = Path(__file__).resolve().parent / "fake_mkp224o.py"
 
 VECTOR_ONION = "atdorl67o6q7anir2qm3sly4expi3ywvs2ltw3wl53zezgycohzi2zqd.onion"

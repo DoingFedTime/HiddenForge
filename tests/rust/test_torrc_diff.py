@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 # runs them against each mutated binary (hiddenforge-rs/tests/differential.rs).
 BIN = Path(os.environ.get("HIDDENFORGE_RUST_BIN")
            or REPO / "hiddenforge-rs" / "target" / "release" / "hiddenforge")
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "reference"))
 import entrypoint
 
 

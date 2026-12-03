@@ -29,7 +29,7 @@ from loader import load_file, source_path
 # source_path, not repo_root: healthcheck.py is mutated in the copy of the tree
 # the suite runs in, and loading the original from the real repository root
 # would report every one of its mutants as survived.
-HEALTHCHECK_PATH = source_path(__file__, "healthcheck.py")
+HEALTHCHECK_PATH = source_path(__file__, "reference/healthcheck.py")
 
 
 @pytest.fixture(scope="module")

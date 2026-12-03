@@ -39,14 +39,14 @@ ROOT = Path(__file__).resolve().parent.parent
 MUTATIONS = [
     (
         "validate_port accepts port 1 -> range starts at 2",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "    if not 1 <= port <= 65535:",
         "    if not 2 <= port <= 65535:",
         "tests/test_validators.py",
     ),
     (
         "service-directory chmod runs AFTER chown (symlink escape)",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "        _secure_service_dir(hs_dir)\n"
         "        _chown_r(hs_dir, tor_pw.pw_uid, tor_pw.pw_gid)",
         "        _chown_r(hs_dir, tor_pw.pw_uid, tor_pw.pw_gid)\n"
@@ -55,7 +55,7 @@ MUTATIONS = [
     ),
     (
         "vanguards-lite guard pin dropped (1 -> 0)",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "VanguardsLiteEnabled 1",
         "VanguardsLiteEnabled 0",
         "tests/test_torrc_gen.py",
@@ -73,7 +73,7 @@ MUTATIONS = [
     ),
     (
         "validate_service_name accepts a leading hyphen",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "    if not re.fullmatch(r'[a-z0-9][a-z0-9\\-]*', name) or len(name) > 63:",
         "    if not re.fullmatch(r'[a-z0-9\\-][a-z0-9\\-]*', name) or len(name) > 63:",
         "tests/test_validators.py",
@@ -87,7 +87,7 @@ MUTATIONS = [
     ),
     (
         "_safe stops escaping control characters (log injection)",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "        ch if ch.isprintable() else f'\\\\x{ord(ch):02x}'",
         "        ch",
         "tests/test_entrypoint_fs.py",
@@ -371,14 +371,14 @@ MUTATIONS = [
     ),
     (
         "the supervisor opens its temp file without O_EXCL (hardlink clobbers the key)",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)",
         "os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)",
         "tests/test_publication.py -k hardlink",
     ),
     (
         "the supervisor's address read blocks on a FIFO again",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)\n    try:\n"
         "        if not stat.S_ISREG",
         "    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)\n    try:\n"
@@ -394,7 +394,7 @@ MUTATIONS = [
     ),
     (
         "_chown_r chowns a hardlinked file (and so the file it links to) again",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "        if not stat.S_ISDIR(st.st_mode) and st.st_nlink > 1:",
         "        if False:",
         "tests/test_privileged_fs.py -k hardlinked",
@@ -477,21 +477,21 @@ MUTATIONS = [
     ),
     (
         "the publication gate is asked every second again",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "        if self._no_until is not None and now < self._no_until:",
         "        if False:",
         "tests/test_publication.py -k remembered",
     ),
     (
         "one lookup is enough to restart over a moved backend",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "            if self.misses[name] >= BACKEND_MOVE_CONFIRMATIONS:",
         "            if self.misses[name] >= 1:",
         "tests/test_backend_watch.py -k consecutive",
     ),
     (
         "a failed lookup counts as evidence of a move",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "            except (OSError, UnicodeError):\n                self.misses[name] = 0\n"
         "                continue",
         "            except (OSError, UnicodeError):\n                self.misses[name] += 1\n"
@@ -500,21 +500,21 @@ MUTATIONS = [
     ),
     (
         "a service directory the operator created keeps its open mode again",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "            os.fchmod(fd, 0o700)\n        except PermissionError as exc:",
         "            pass\n        except PermissionError as exc:",
         "tests/test_torrc_write.py -k tightened",
     ),
     (
         "a symlink at a service path is not named before use",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "    if st is not None and not stat.S_ISDIR(st.st_mode):",
         "    if False:",
         "tests/test_privileged_fs.py -k chmods_before_chown",
     ),
     (
         "the socket wait ignores a Tor that already died",
-        "entrypoint.py",
+        "reference/entrypoint.py",
         "        if tor is not None and tor.poll() is not None:",
         "        if False:",
         "tests/test_probes.py -k died",
