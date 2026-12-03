@@ -6,6 +6,7 @@ ran inside the image). Relative --keys paths keep the two outputs comparable.
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -444,12 +445,15 @@ def test_rotate_confirmation(scratch, confirm, flags):
 
 
 @pytest.mark.parametrize("flags", [[], ["--json"]], ids=["text", "json"])
-def test_rotate_moves_the_volume_aside_and_makes_a_private_new_one(scratch, flags):
-    p = Pair(scratch, rotate_fx)
+def test_rotate_moves_the_volume_aside_and_keeps_its_mode(scratch, flags):
+    def fx(d):
+        rotate_fx(d)
+        os.chmod(d / "keys", 0o751)  # noqa: S103 - what the container sets
+    p = Pair(scratch, fx)
     r = p.check(["rotate", *K, "--confirm", "ROTATE", *flags])
     assert r.rc == 0
     d = p.dirs[0]
-    assert (d / "keys").stat().st_mode & 0o7777 == 0o700
+    assert (d / "keys").stat().st_mode & 0o7777 == 0o751
     assert list((d / "keys").iterdir()) == []
     archived = [x for x in d.iterdir() if x.name.startswith("keys.rotated-")]
     assert len(archived) == 1 and (archived[0] / "a" / "hostname").exists()

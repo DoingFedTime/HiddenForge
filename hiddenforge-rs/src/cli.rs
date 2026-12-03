@@ -2114,11 +2114,17 @@ fn cmd_rotate(a: &Args) -> i32 {
             cand = format!("{keys}.rotated-{}-{n}", now_secs());
             n += 1;
         }
+        // The new directory keeps the old one's mode: a host-owned key volume
+        // is 0751 so a root-started container's tor user can enter it, and a
+        // fixed 0700 locked that user out until the next start.
+        let mode = fsops::lstat(&keys)
+            .map(|st| st.st_mode & 0o7777)
+            .unwrap_or(0o700);
         std::fs::rename(&keys, &cand)
             .and_then(|()| {
                 std::fs::create_dir(&keys)?;
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o700))
+                std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(mode))
             })
             .map(|()| (cand, None))
             .map_err(|e| (EXIT_FAIL, py::oserror(e.raw_os_error().unwrap_or(0))))

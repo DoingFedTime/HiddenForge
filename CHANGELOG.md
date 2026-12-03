@@ -57,6 +57,10 @@ and the compose file is unchanged.
 
 ### Command line
 
+- **`rotate` keeps the key directory's mode**, on the host and in the image. It
+  made the new directory 0700, which locked a root-started container's tor user
+  out of a host-owned key volume (0751) until the container's next start, and
+  `doctor` failed in between.
 - **`doctor` passes a Podman stack.** It decided whether AppArmor applies by asking
   the Docker CLI, which on Podman's Docker-compatible socket says "apparmor" even
   where Podman has no profile to apply. A stack made by `setup --runtime podman`
