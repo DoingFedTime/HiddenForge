@@ -166,12 +166,12 @@ MUTATIONS = [
     (
         "a stripped ML-DSA half is shrugged off instead of failing (downgrade)",
         "scripts/hiddenforge",
-        "    if trusted_pub is None and pub.is_file() != sig.is_file():\n"
-        '        missing = "public key" if sig.is_file() else "signature"\n'
-        '        return False, (f"the ML-DSA {missing} is missing while the other half is "\n'
-        '                       "present; this signature set has been altered")',
-        "    if trusted_pub is None and pub.is_file() != sig.is_file():\n"
-        '        return None, "ML-DSA public key or signature missing"',
+        "        if pub.is_file() != sig.is_file():\n"
+        '            missing = "public key" if sig.is_file() else "signature"\n'
+        '            return False, (f"the {level} {missing} is missing while the other half is "\n'
+        '                           "present; this signature set has been altered")',
+        "        if pub.is_file() != sig.is_file():\n"
+        '            return None, "ML-DSA public key or signature missing"',
         "tests/test_cli.py -k mldsa",
     ),
     (
@@ -230,7 +230,7 @@ MUTATIONS = [
     (
         "verify-image accepts an ML-DSA public key that is not the pinned one",
         "scripts/hiddenforge",
-        "        if hashlib.sha256(pub_bytes).hexdigest() != PINNED_MLDSA_PUB_SHA256:",
+        "        if hashlib.sha256(pub_bytes).hexdigest() != pin:",
         "        if False:",
         "tests/test_verify_trust.py",
     ),
