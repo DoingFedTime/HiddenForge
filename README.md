@@ -416,8 +416,8 @@ from the root of this repository or pass `--sigdir`. `sbom` runs on the host: it
 drives a digest-pinned syft container through the Docker socket, which the image
 deliberately does not have.
 
-The signed digest for 3.0.1 is
-`sha256:a267ae01f604b0c5a6a125972cb6d92ccfdb9a9f8e9240ab709108baafc09b76`. Signature
+The signed digest for 3.0.2 is
+`sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`. Signature
 files verify against whatever public key sits beside them, so the keys are the
 trust anchor. They must match these values, which are also pinned in
 `scripts/hiddenforge` (the `sambent-mldsa87.pub` value from 3.0.2; the 3.0.1
