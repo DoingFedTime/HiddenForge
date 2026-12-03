@@ -3886,8 +3886,14 @@ def cmd_rotate(args) -> int:
                 return _fail(args, EXIT_FAIL, keys=str(keys),
                              error="key directory is not writable")
             archived = _unique_dir(keys, ".rotated")
+            # The new directory keeps the old one's mode. A fixed 0700 locked a
+            # root-started container's tor user out of a host-owned key volume
+            # (it needs 0751, traverse) until the container reset it on start,
+            # and `doctor` failed in between.
+            mode = stat.S_IMODE(os.lstat(keys).st_mode)
             os.rename(keys, archived)
             keys.mkdir(mode=0o700)
+            os.chmod(keys, mode)
             moved = None
         note = ("A running container keeps serving the old address from memory "
                 "until it is restarted; restart it to generate the new one.")

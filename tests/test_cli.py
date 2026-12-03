@@ -570,6 +570,19 @@ def test_rotate_archives_identity(hf, tmp_path, capsys):
     assert tmp_path.is_dir() and not (tmp_path / "app").exists()
 
 
+def test_rotate_keeps_the_key_directory_mode(hf, tmp_path, capsys):
+    """A host-owned key volume is 0751 so the container's tor user can enter it;
+    the recreated directory must not come back as 0700."""
+    keys = tmp_path / "keys"
+    (keys / "svc").mkdir(parents=True)
+    (keys / "svc" / "hostname").write_text("x.onion\n")
+    os.chmod(keys, 0o751)  # noqa: S103 - what the container sets
+    rc = hf.main(["rotate", "--keys", str(keys), "--confirm", "ROTATE", "--json"])
+    capsys.readouterr()
+    assert rc == 0
+    assert stat.S_IMODE(os.stat(keys).st_mode) == 0o751
+
+
 def test_rotate_on_a_mount_point_archives_the_contents(hf, tmp_path, capsys,
                                                        monkeypatch):
     """The image's own `rotate` targets its bind mount, and renaming a mount
