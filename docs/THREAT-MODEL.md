@@ -393,7 +393,7 @@ next restart.
 
 ### No shell in the image
 
-The runtime image has no shell, no busybox and no package manager. Someone who
+The runtime image holds no shell, busybox or package manager. Someone who
 gets code execution in the container finds no tools to build on. The one
 extra name, `su-exec`, is the `hiddenforge` binary and runs only the
 healthcheck that older compose files declare.

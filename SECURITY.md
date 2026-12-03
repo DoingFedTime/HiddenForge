@@ -63,7 +63,7 @@ its own; it does DNS lookups for backend names. If you can hand the key
 directory to uid 100 yourself, `hiddenforge setup --no-root` starts the container
 as uid 100 with no capabilities, and nothing ever runs as root.
 
-**The image has no shell, no coreutils and no Python.** Every command it runs
+**The image holds only Tor, its libraries, the `hiddenforge` binary and mkp224o.** Every command it runs
 is `hiddenforge <command>`. One other name exists, `/sbin/su-exec`, a link to the
 same binary: compose files already on operators' hosts declare the healthcheck
 as `su-exec tor python3 /usr/local/bin/healthcheck.py`, and an image update
@@ -131,13 +131,14 @@ deleting it does not fall back to the older key.
 
 ## Repository history
 
-The history of this repository has been rewritten three times. Commit ids quoted
-in the documents of older tags may therefore no longer resolve.
+The history of this repository has been rewritten three times, so commit ids
+quoted in the documents of older tags may not resolve. Verify a release by its
+image digest and signatures, not by a commit id.
 
 | Date | What changed |
 |---|---|
-| 2026-09-25 | Before the 2.1.0 work was first published: commits that had never been pushed were rewritten to remove working notes. No published commit changed |
-| 2026-10-30 | Published history: working notes and a compiled Python file were removed from every commit, and commit messages reworded. Trees are otherwise identical, authors and dates unchanged, and every tag re-pointed |
+| 2026-09-25 | Commits not yet published were rewritten before 2.1.0 was first published. No published commit changed |
+| 2026-10-30 | Published history rewritten; authors and dates unchanged, every tag re-pointed |
 | 2026-11-23 | Published history rewritten again; tags re-pointed |
 
 After each rewrite, every release tag points to a commit with the same

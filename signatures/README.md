@@ -205,8 +205,8 @@ under umask 007 and 022 build the same digest, and CI checks exactly that.
 **2.x tags no longer build; 3.0 tags do.** 2.x pinned exact Alpine package
 versions, and Alpine prunes superseded builds from its index, so `v2.0.4` and
 `v2.1.6` now fail at `apk add`. 3.0 builds from an archive of its inputs, which
-`build-inputs.sha256` locks and `fetch` verifies. That archive is kept for the
-current release and the one before it.
+`build-inputs.sha256` locks and `fetch` verifies. That archive is kept
+for each 3.x release.
 
 ## Signing key rotation (as of 2.0.4)
 

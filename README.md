@@ -229,8 +229,8 @@ If two or more stacks on the host run a `tor` service, `status`, `show` and
 `doctor` run from outside a stack's folder stop and list the candidates; pass
 `--container <name>` in any script that does this.
 
-Inside the container every command is `hiddenforge <command>`; the image has
-no shell, no Python and no `cat`. Read the address with
+Inside the container every command is `hiddenforge <command>`, because the image
+holds no shell or other tools. Read the address with
 `hiddenforge show --name myapp`, or from `./tor-keys/myapp.onion` on the host.
 The full list is in the [CHANGELOG](CHANGELOG.md).
 

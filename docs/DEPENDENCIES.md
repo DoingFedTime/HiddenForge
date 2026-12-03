@@ -80,7 +80,7 @@ key.
 Alpine removes superseded packages from its index, which broke 2.x builds every
 time a security update landed. 3.0 never fetches from Alpine while building:
 the packages are in the archive. DHI's own repository keeps old versions, and
-the archive is kept for the current release and the one before it.
+the archive is kept for each 3.x release.
 
 ## Updating an input
 
