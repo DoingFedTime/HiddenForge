@@ -11,20 +11,23 @@ architectures; 3.0.2 adds `openssl`, making 28), crates.io and mkp224o's reposit
 builder images, noted after each table. On **2026-11-19** the DHI index was read
 again and OpenSSL moved from 3.5.9-r1 to 3.5.9-r2 (`libcrypto3`, `libssl3` and
 `openssl-dev` moved, and `openssl` joined as a build input; both architectures; grype reported four High findings in r1); no other
-locked apk had a newer version there.
+locked apk had a newer version there. On **2026-12-03** every input was checked
+again: OpenSSL moved to 3.5.10-r2 (the upstream fix release), `zstd` to 1.6.0-r1,
+`perl` and `pkgconf` to DHI rebuilds (build tools only), and Tor to 0.4.9.18;
+everything else was already the newest. grype reports 0 findings on the result.
 
 ## In the image
 
 | Component | Version | From | Why it is there |
 |---|---|---|---|
 | Base | `dhi.io/static:20261020-musl-alpine3.23` (by digest) | Docker Hardened Images | musl, CA bundle, tzdata, `/etc/passwd`. Used unchanged |
-| Tor | 0.4.9.17 | Tor Project release tarball, compiled in the build | The whole point. Relay and directory-authority code compiled out |
+| Tor | 0.4.9.18 | Tor Project release tarball, compiled in the build | The whole point. Relay and directory-authority code compiled out |
 | `hiddenforge` | 3.0.2 (unreleased; 3.0.1 is the latest release) | `hiddenforge-rs/` in this repository | Entrypoint, supervisor, in-image CLI, healthcheck, guard monitors |
 | mkp224o | commit `5172c0fd` | vendored source, `vendor/` | Vanity address generator. Static binary, CC0-1.0 |
-| `libcrypto3`, `libssl3` | 3.5.9-r2 (3.0.2; 3.0.1 ships 3.5.9-r1) | DHI apk | Tor's OpenSSL; also the key-sealing cipher. On 2026-11-19 Alpine 3.23's own index stopped at 3.5.9-r0, so DHI's r2 was the newest build of either. Alpine has since packaged 3.5.10-r0 |
+| `libcrypto3`, `libssl3` | 3.5.10-r2 (3.0.2; 3.0.1 ships 3.5.9-r1) | DHI apk | Tor's OpenSSL; also the key-sealing cipher |
 | `libevent` | 2.1.13-r0 | DHI apk | Tor's event loop |
 | `zlib` | 1.4-r0 | Alpine main | Tor's directory decompression. Alpine's build: DHI's 1.3.2-r2 carries CVE-2026-4738 (fixed by backport, but scanners report it). The DHI index now also lists a 1.4-r0 under the same name; the Dockerfile takes Alpine's copy by the `@alpine` tag (3.0.2) |
-| `zstd-libs` | 1.5.7-r2 | DHI apk | Tor's directory compression |
+| `zstd-libs` | 1.6.0-r1 | DHI apk | Tor's directory compression |
 | `xz-libs` | 5.8.4-r0 | DHI apk | Tor's directory compression |
 | `libseccomp` | 2.6.1-r0 | DHI apk | Tor's `Sandbox 1` |
 | `libcap2` | 2.78-r0 | DHI apk | Tor's capability handling |

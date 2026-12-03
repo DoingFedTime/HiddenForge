@@ -45,7 +45,7 @@ REPO = Path(__file__).resolve().parents[1]
 SIG = REPO / "signatures"
 LOCK = REPO / "build-inputs.sha256"
 FETCH_MAX = 256 * 1024 * 1024
-TOR_TARBALL = "tor-0.4.9.17.tar.gz"
+TOR_TARBALL = "tor-0.4.9.18.tar.gz"
 # Tor release-signing keys accepted (primary fingerprints, from Tor's own
 # verification page): David Goulet, Alexander Faeroy, Nick Mathewson.
 TOR_FPRS = {

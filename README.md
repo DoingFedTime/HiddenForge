@@ -54,7 +54,7 @@ network-isolated and never exposed to the internet.
 The compose file pulls `:latest`. Run `hiddenforge verify-image` before you
 deploy, and pin the verified digest if you want a deployment that never moves.
 
-**What it is:** a hardened Tor onion service container. Tor 0.4.9.17, compiled
+**What it is:** a hardened Tor onion service container. Tor 0.4.9.18 (3.0.2; 3.0.1 has 0.4.9.17), compiled
 from Tor Project's signed source, on Docker Hardened Images' minimal `static`
 base, with Tor's vanguards-lite pinned on and native bandguards and rendguard
 attack detectors. The image holds Tor, its libraries and one small Rust binary:
@@ -340,7 +340,7 @@ BuildKit, each by digest.
 |---|---|---|
 | Base image | `dhi.io/static` (Docker Hardened Images), by digest | Docker's signed provenance verified when the digest was adopted. Used unchanged: the image is that base plus one layer |
 | Builder images | DHI python dev and DHI rust dev, by digest | Same |
-| Tor 0.4.9.17 | Tor Project's release tarball | Its SHA-256 file is signed by Tor's release keys, pinned in `signatures/tor-release-keys.gpg`; the build checks the hash again |
+| Tor 0.4.9.18 | Tor Project's release tarball | Its SHA-256 file is signed by Tor's release keys, pinned in `signatures/tor-release-keys.gpg`; the build checks the hash again |
 | Tor's libraries and the build tools | DHI's apk repository (zlib from Alpine's) | Each package index is RSA-signed by a key pinned in `signatures/`; each package must match the checksum its signed index lists |
 | `libc` crate (the Rust binary's only dependency) | crates.io, vendored | The checksum `Cargo.lock` pins |
 | mkp224o | vendored source | SHA-256 in the `Dockerfile` |
@@ -706,7 +706,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 | Supply chain | Offline build from locked, signature-checked inputs; reproducible; zero known vulnerabilities from two scanners when each release was built |
 | Host isolation (optional) | Rootless Podman: a container escape lands in an unprivileged host user |
 
-**Tor version: 0.4.9.17** (3.0; 2.1.6 runs 0.4.9.15)
+**Tor version: 0.4.9.18** (3.0.2; 3.0.0 and 3.0.1 run 0.4.9.17, 2.1.6 runs 0.4.9.15)
 
 ## Documentation
 

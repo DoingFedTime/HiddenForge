@@ -120,7 +120,7 @@
       "size": "64m"
     }
   ],
-  "tor_version": "0.4.9.17",
+  "tor_version": "0.4.9.18",
   "version": "3.0.2",
   "volumes": [
     {
