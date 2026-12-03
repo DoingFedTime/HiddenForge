@@ -46,9 +46,10 @@ writes keys in Tor's own on-disk format (64-byte `hs_ed25519_public_key`, 96-byt
 - Statically linked against `libsodium` (`libsodium-static` in the builder) so
   the runtime image needs **no** libsodium package: the binary is the only
   artefact that ships.
-- `CFLAGS="-O3"` is passed explicitly. Upstream's `configure` otherwise injects
+- `CFLAGS="-O3 -ffile-prefix-map=/src/mkp=. -fno-ident"` is passed explicitly. Upstream's `configure` otherwise injects
   `-march=native`, which both breaks bit-for-bit reproducibility (the binary
   differs per build host) and can emit instructions that fault on a different
-  CPU than the one that built the image.
-- Built in a separate `FROM` stage; the final image copies only the stripped
-  binary.
+  CPU than the one that built the image. The prefix map and `-fno-ident` keep
+  build paths and the compiler's identity out of the binary.
+- Built in the same builder stage as Tor (`cbuild`), which is not part of the
+  final image; the final image gets only the stripped binary.

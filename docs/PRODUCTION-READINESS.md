@@ -3,7 +3,9 @@
 What was checked on 3.0.0, how, and what each check showed. It covers tag
 `v3.0.0` and the image built from it, whose index digest is
 `sha256:5024c341017525b404882e4501c0181eeaddefa3ebab791129a4bb8c893b895b`. This
-record is for 3.0.0 and has not been rewritten for 3.0.1. Everything below was measured on that image
+record is for 3.0.0 only. It has not been redone for 3.0.1, nor for the
+unreleased 3.0.2, whose image and CLI differ; none of the results below is
+claimed for either. Everything below was measured on that image
 on 2026-11-15 unless a row says otherwise. A sentence here is not evidence: the automatable rows are produced as raw output by
 `scripts/collect_evidence.py` (see `signatures/README.md`), and the rest give the
 command so you can repeat them.
@@ -24,9 +26,9 @@ tested at all.
 | R9 | The service comes up and is reachable | The same container: `hiddenforge status`, and Tor's own log | **Pass.** Over three cold starts under Docker `status` reported ready after 15 to 154 seconds (bootstrapped, descriptor uploaded); under Podman the address was published after 24 seconds. The README's "a few minutes" is the allowance for a slow network, not the measured time |
 | R10 | Live end-to-end behaviour | `HIDDENFORGE_E2E=1 pytest tests/test_e2e_live.py` against the release image | **Pass, 5 of 5** (125 s, and 137 s in the CI `build-and-test` job on the tag). The compose fragment validates; a vanity search runs inside the image and the address starts with the prefix; the running container has the posture its fragment promises; a demo service publishes and `show` agrees with it; upgrading a 2.1.6 volume to 3.0 and rolling back both keep the address |
 | R10a | A moved, stopped or late backend is handled as documented | The release image under the shipped Docker fragment and the demo backend: the backend stopped for 150 s; then moved to a new IP on the internal network; then removed and the container restarted without it, and the backend started again | **Pass.** Stopped: no restart. Moved: the container restarted 60 s after the move, the torrc names the new IP, the same address is served again at 71 s. Absent at start: the mapping is listed in `dropped_mappings` and the service is not ready; 48 s after the backend came up the container restarted and configured it, ready at 66 s |
-| R11 | The Rust runtime is tested | `cargo test`; the differential tests; `cargo +nightly miri test`; `cargo llvm-cov`; mutation testing | **366 unit tests pass.** 512 binary-level tests (`tests/rust`) run the same inputs through the runtime and the 2.x reference and compare. **Miri:** the 195 tests that need no system call run clean, no undefined behaviour; 171 that need real syscalls or libc functions Miri cannot emulate are skipped under Miri. **Line coverage 80.7%**; the files that run only inside the container (supervisor loop 5%, Landlock set-up 12%) are covered by R10, not by unit tests. **Mutation testing** with cargo-mutants: every surviving mutant was reviewed; each is equivalent to the original, lives in container-only code, or has a written reason it is not worth a test. Several real defects were found and fixed this way (see the CHANGELOG) |
+| R11 | The Rust runtime is tested | `cargo test`; the differential tests; `cargo +nightly miri test`; `cargo llvm-cov`; mutation testing | **366 unit tests pass.** 512 binary-level tests (`tests/rust`) run the same inputs through the runtime and the 2.x reference and compare. **Miri:** the 195 tests that need no system call run clean, no undefined behaviour; 171 that need real syscalls or libc functions Miri cannot emulate are skipped under Miri. **Line coverage 80.7%**; the files that run only inside the container (supervisor loop 5%, Landlock set-up 12%) are covered by R10, not by unit tests. **Mutation testing** with cargo-mutants over the whole crate on 2026-11-08: 2,748 mutants, 1,286 caught (47%), 1,246 missed, 20 timed out, 165 could not be built. The misses were sorted into 179 open items and all are closed: a test was added and the run repeated, a later code change made the item moot, or it was dismissed with a written reason. The run was not repeated after the crate changed later in 3.0.0 and in 3.0.1 and 3.0.2. Several real defects were found and fixed this way (see the CHANGELOG) |
 | R12 | The host tooling is tested | `pytest` (1,065 tests, plus the 512 in R11), `ruff`, `mypy` over sources and tests, `cargo fmt --check`, `cargo clippy -D warnings`, `scripts/check_manifest.py` | **Pass.** Coverage of the 2.x reference is 98.9% (the floor is 72%) |
-| R13 | The release signature verifies | `pqsign verify`; stock OpenSSL 3.5.9; `hiddenforge verify-image` against the key pinned in the CLI; a deliberately altered digest | **Pass.** All three accept the signature; the altered digest is rejected by each. `complete: false` because there is no hardware signature (see `SECURITY.md`) |
+| R13 | The release signature verifies | `pqsign verify`; stock OpenSSL 3.5.9; `hiddenforge verify-image` (the 3.0.0 CLI) against the ML-DSA-65 key pinned in it; a deliberately altered digest | **Pass.** All three accept the signature; the altered digest is rejected by each. `complete: false` because there is no hardware signature (see `SECURITY.md`) |
 
 ## Not tested
 
@@ -42,4 +44,7 @@ tested at all.
   `forgejo-runner exec` on the runner's host and passed (for `security`, every
   scan step; its report upload needs the forge itself); the forge's own run on
   the tag happens when the tag is pushed.
-- **A hardware-held signature.** The release carries the ML-DSA-65 signature only.
+- **A hardware-held signature.** 3.0.0 carries the ML-DSA-65 signature only.
+- **3.0.1 and 3.0.2.** No row above was re-measured for either. The Rust
+  mutation run (2026-11-08), Miri and coverage are run by hand, not in CI, and
+  were not repeated after the crate changed.

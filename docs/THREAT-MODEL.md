@@ -3,7 +3,8 @@
 This is the in-repo threat model. It is deliberately concrete: every control
 names where it lives in the code, and every limit says what it does not cover.
 The wiki's Security Model page is the prose companion; this is the engineering
-one. Last checked against release 3.0.0 on 2026-11-09. In 3.0 the runtime is the
+one. Last checked against release 3.0.0 on 2026-11-09; the image-verification and
+release-signing text was updated on 2026-12-03 for the unreleased 3.0.2. In 3.0 the runtime is the
 Rust crate `hiddenforge-rs/`; the 2.x Python sources (`entrypoint.py`,
 `healthcheck.py`, `vanity.py`) stay in the repository only as the reference the
 crate is tested against, and do not ship.
@@ -112,11 +113,14 @@ obtained another way.
 because it must chown the operator's key mount before starting Tor and the
 monitors as `tor`. It probes the drop first and fails with a named error if it
 cannot, rather than looping. It then drops every capability it does not need,
-confines itself with Landlock and gives up `CAP_KILL`
-(`hiddenforge-rs/src/supervisor.rs`, `privs.rs`). Each helper it starts runs
-under a stricter Landlock domain of its own with TCP denied; if that domain
-cannot be built, the helper is not started, rather than started under the
-supervisor's wider one. No-root mode (below) removes root entirely.
+confines itself with Landlock when the kernel supports it, and gives up
+`CAP_KILL` (`hiddenforge-rs/src/supervisor.rs`, `privs.rs`). Without Landlock
+the log says `Landlock not applied` and the capability, seccomp and Tor sandbox
+layers remain. Where Landlock is enforced, each helper it starts runs under a
+stricter domain of its own; if that domain cannot be built, the helper is not
+started, rather than started under the supervisor's wider one. Denying helpers
+TCP needs Landlock ABI 4 (Linux 6.7 or later); on an older kernel they keep the
+filesystem limits only. No-root mode (below) removes root entirely.
 
 **The build.** Base and builder images pinned by digest. Every other input
 (packages, the Tor tarball, the vendored crate) comes from an archive locked by
@@ -178,7 +182,10 @@ identity. The README has the operational version of this list.
   over Tor. It has not run on real ARM hardware.
   See `docs/PRODUCTION-READINESS.md`.
 - **Testing limits.** The Rust runtime has unit tests, differential tests against
-  the 2.x reference, mutation testing and live end-to-end tests. It has not been
+  the 2.x reference, one cargo-mutants run over the whole crate (2026-11-08:
+  1,286 of 2,748 mutants caught; the misses were all closed by tests, later code
+  changes or written reasons) and live end-to-end tests. The Python CLI has only
+  a small fixed mutation spot-check. It has not been
   fuzzed, fault-injected or soak-tested over long periods. The parts that only
   run inside a container (the supervisor loop, the Landlock set-up) are covered
   by the live end-to-end tests, not by unit tests.
@@ -323,8 +330,9 @@ moves to Tor Project's signing keys, which a Tor user already trusts.
 
 ### The release-signing key
 
-3.0.0 and 3.0.1 were released with the ML-DSA-65 key; 3.0.2 is signed with it
-and with a new ML-DSA-87 key, and later releases with ML-DSA-87 only (see
+3.0.0 and 3.0.1 were released with the ML-DSA-65 key, and an ML-DSA-87
+signature was later added over the 3.0.1 digest. 3.0.2 (not yet released) will
+be signed with both keys, and later releases with ML-DSA-87 only (see
 [SECURITY.md](../SECURITY.md#release-signing-keys)). The hardware (SSH-FIDO2)
 half of the hybrid signature is not available for 3.0.x, and `verify-image`
 reports the result as `complete: false`, as for 2.1.x. The keys are kept as

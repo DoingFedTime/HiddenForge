@@ -58,8 +58,9 @@ deploy, and pin the verified digest if you want a deployment that never moves.
 from Tor Project's signed source, on Docker Hardened Images' minimal `static`
 base, with Tor's vanguards-lite pinned on and native bandguards and rendguard
 attack detectors. The image holds Tor, its libraries and one small Rust binary:
-no shell, no package manager, no Python. Zero known vulnerabilities at every
-severity, from two scanners. It is built offline from a locked set of verified
+no shell, no package manager, no Python. Each release had zero known
+vulnerabilities at every severity, from two scanners, when it was built (issues
+published later are listed against it until the next release). It is built offline from a locked set of verified
 inputs, and the build is reproducible. It is built against a state-level
 adversary; the assumptions and their limits are in
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md), and how it maps to NIST and CIS
@@ -107,7 +108,9 @@ The generated `./deploy/deploy.sh` does step 2 and waits for the address. It run
 from its own folder (it changes into it) and reads your own `compose.yml` from
 there, so every command `setup` prints, and the `merge` command in
 `hiddenforge.json`, starts in that folder. `./tor-keys` always means that folder's
-`tor-keys`, not one in the directory you ran `setup` from.
+`tor-keys`, not one in the directory you ran `setup` from. (From 3.0.2. Before
+that, `merge` and the printed commands assumed your `compose.yml` was in the
+current directory.)
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
 or later, standard library only, nothing to `pip install`. Install it where
@@ -216,6 +219,10 @@ and the onion address stay as they are, and the healthcheck your compose file
 already declares keeps working. Upgrading a 2.1.6 volume and rolling it back
 were both tested with the same key.
 
+One CLI change in 3.0.2: if two or more stacks on the host run a `tor` service,
+`status`, `show` and `doctor` run from outside a stack's folder stop and list
+the candidates; pass `--container <name>` in any script that does this.
+
 Inside the container every command is `hiddenforge <command>`; the image has
 no shell, no Python and no `cat`. Read the address with
 `hiddenforge show --name myapp`, or from `./tor-keys/myapp.onion` on the host.
@@ -242,7 +249,8 @@ fragment is never edited by hand. If you wrote your own compose file, remove the
 `HIDDENFORGE_KEY_PASSPHRASE_FILE` line and the passphrase secret from it. With `--no-root` under
 rootless Podman the passphrase file belongs to the tor user's subuid; the
 CLI reads it for you, and `podman unshare cat ./key-passphrase.txt` copies it
-for a backup.
+for a backup. (The CLI reads it through `podman unshare` from 3.0.2; the 3.0.1
+CLI cannot read that file as the host user.)
 
 ### Full vanguards
 
@@ -363,8 +371,11 @@ The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
 **ML-DSA-87** (category 5, the parameter set NSA's CNSA 2.0 requires for
 signatures). 3.0.1 was released with ML-DSA-65; an ML-DSA-87 signature over the
 same 3.0.1 digest has since been added beside it, with no change to the image.
-The next release carries both, and the releases after it ML-DSA-87 only (see
-[SECURITY.md](SECURITY.md#release-signing-keys)). There is no hardware
+The next release carries both, and the releases after it ML-DSA-87 only;
+verifying those later releases needs the CLI from 3.0.2 or later (see
+[SECURITY.md](SECURITY.md#release-signing-keys)). The signing keys are files on
+the maintainer's workstation, which is why the reproducible build below is the
+second check. There is no hardware
 signature for 3.0.x, so `hiddenforge verify-image` needs `--allow-pq-only` and
 reports `complete: false`.
 
@@ -393,12 +404,12 @@ docker run --rm --network none -v "$PWD":/hf:ro -w /hf dhi.io/python:3.12-alpine
 ```
 
 Any image that has Python 3.10+ and OpenSSL 3.5+ works in place of that one (it is
-the Docker Hardened Images build this project builds from; `docker login dhi.io`
-first). The [Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image)
+Docker Hardened Images' Python image, from the same family as this project's
+builder images; `docker login dhi.io` first). The [Verifying the Image](https://sambent.dev/sam/HiddenForge/wiki/Verifying-the-Image)
 page has the rest of the steps.
 
-The CLI checks the registry digest against the signed digest, then both
-signatures against the pinned keys, never against keys found in the signature
+The CLI checks the registry digest against the signed digest, then every
+signature present (ML-DSA-87, ML-DSA-65 and SSH-FIDO2) against the pinned keys, never against keys found in the signature
 directory. It exits 1 when a half cannot be checked, unless you accept that
 absence: `--allow-classical-only` when the ML-DSA half is missing,
 `--allow-pq-only` when the SSH-FIDO2 half is. It reads `./signatures`, so run it
@@ -410,7 +421,8 @@ The signed digest for 3.0.1 is
 `sha256:a267ae01f604b0c5a6a125972cb6d92ccfdb9a9f8e9240ab709108baafc09b76`. Signature
 files verify against whatever public key sits beside them, so the keys are the
 trust anchor. They must match these values, which are also pinned in
-`scripts/hiddenforge`:
+`scripts/hiddenforge` (the `sambent-mldsa87.pub` value from 3.0.2; the 3.0.1
+CLI knows only the ML-DSA-65 key):
 
 ```
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
@@ -495,6 +507,9 @@ losing your .onion address permanently, with no recovery.
 
 ## Uninstall
 
+The commands below (`backup`, `restore`) work in 3.0.1. The `README.txt` that
+`setup` writes carries the same steps from 3.0.2.
+
 From the folder holding your compose files, stop and remove the containers. The
 key directory stays:
 
@@ -541,8 +556,9 @@ podman unshare rm -r ./tor-keys           # rootless Podman
 
 Then remove the image (`docker rmi sambent.dev/sam/hiddenforge`) and the files
 `setup` wrote (`compose.service.yml`, `deploy.sh`, `README.txt`,
-`hiddenforge.json`, and `key-passphrase.txt` if you used `--encrypt-keys`; keep a
-copy of that passphrase while any backup of the keys exists).
+`hiddenforge.json`) and the `key-passphrase.txt` that `deploy.sh` created if you
+used `--encrypt-keys` (keep a copy of that passphrase while any backup of the
+keys exists).
 
 ---
 
@@ -648,7 +664,8 @@ What to know before you rely on it:
   `DOCKER_HOST` is needed for them. When several stacks run a `tor` service they
   use the one of the current directory's compose project (or
   `COMPOSE_PROJECT_NAME`); if that does not settle it they stop and list the
-  candidates, and `--container <name>` picks one.
+  candidates, and `--container <name>` picks one. (From 3.0.2; the 3.0.1 CLI
+  needs `DOCKER_HOST` set to Podman's socket.)
 - **There is no healthcheck under Podman.** Rootless Podman 4.9 never restarts a
   container that has one when no systemd user manager is reachable, and this
   container heals itself by exiting and being restarted.
@@ -671,7 +688,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 |---|---|
 | Minimal image | DHI `static` base, unchanged, plus Tor, its libraries and one binary. No shell, package manager or interpreter; no setuid file |
 | Syscall filtering | Engine default seccomp profile, with Tor's `Sandbox 1` stacked under it |
-| Filesystem confinement | Landlock: the supervisor confines itself after start-up; each helper gets a stricter domain with TCP denied, and a helper whose domain cannot be built is not started |
+| Filesystem confinement | Landlock where the kernel supports it (otherwise the start-up log says it was not applied): the supervisor confines itself after start-up; each helper gets a stricter domain, with TCP denied on Landlock ABI 4 (Linux 6.7) or later, and a helper whose domain cannot be built is not started |
 | Privilege drop | Tor and the guard monitors run as uid 100 with no capabilities. The supervisor keeps only what republishing the address needs: measured `CapEff 0xc2` under Docker, `0xc0` under rootless Podman, and no `CAP_KILL` |
 | No-root mode (opt-in) | `setup --no-root`: the container starts as uid 100 with no capabilities; nothing runs as root |
 | Key encryption at rest (opt-in) | `setup --encrypt-keys`: AES-256-GCM, scrypt-derived key, decrypted only into RAM |
@@ -686,7 +703,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 | Key-volume tampering | Privileged start-up chown/chmod refuse to follow symlinks out of the hidden-service directory |
 | No relay or exit | Relay code compiled out of Tor; `ClientOnly 1`, `ExitPolicy reject *:*` |
 | Input validation | All environment variables validated before the torrc is written |
-| Supply chain | Offline build from locked, signature-checked inputs; reproducible; zero known vulnerabilities from two scanners |
+| Supply chain | Offline build from locked, signature-checked inputs; reproducible; zero known vulnerabilities from two scanners when each release was built |
 | Host isolation (optional) | Rootless Podman: a container escape lands in an unprivileged host user |
 
 **Tor version: 0.4.9.17** (3.0; 2.1.6 runs 0.4.9.15)

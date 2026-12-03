@@ -16,8 +16,8 @@ tests happen.
 
 | Job | What it does |
 |---|---|
-| `lint` | hadolint (threshold `warning`, rules that cannot apply listed in `.hadolint.yaml`); `cargo fmt --check` and `cargo clippy --all-targets -D warnings` for the runtime; the wizard is rebuilt from its sources and must match (`wizard/build.py --check`); `ruff`, `py_compile` incl. the extensionless CLI, `mypy` over sources *and* tests, `tests/test_version_consistency.py`, and `docker compose config -q` on both shipped compose files |
-| `unit` | host unit + property tests with the coverage floor enforced; `cargo test`; the differential tests that hold the Rust runtime to the 2.x reference (torrc, `setup`, the guard monitors' decisions) and the wizard to `setup`; `manifest.json` is checked against the code; `scripts/mutation_spotcheck.py` proves the suite kills a wrong answer in the operator CLI's backup, restore and image-reference handling |
+| `lint` | hadolint (threshold `warning`, rules that cannot apply listed in `.hadolint.yaml`); `cargo fmt --check` and `cargo clippy --all-targets -D warnings` for the runtime; `node --check` on the wizard scripts; the wizard is rebuilt from its sources and must match (`wizard/build.py --check`); `ruff`, `py_compile` incl. the extensionless CLI, `mypy` over sources *and* tests, `tests/test_version_consistency.py`, and `docker compose config -q` on both shipped compose files |
+| `unit` | host unit + property tests with the coverage floor enforced; `cargo test`; the differential tests that hold the Rust runtime to the 2.x reference (torrc, `setup`, the guard monitors' decisions) and the wizard to `setup` (the pytest ones; `hiddenforge-rs/tests/differential.rs` runs only when `HIDDENFORGE_DIFF_REPO` is set, which CI does not do); `manifest.json` is checked against the code; `scripts/mutation_spotcheck.py` proves the suite kills a wrong answer in 63 fixed mutations: the operator CLI's backup, restore, verify-image trust, doctor, show, status, rotate and setup quoting, and the 2.x reference's validation and key handling |
 | `build-and-test` | verifies the build inputs, builds the image offline from them, checks the generated torrc is accepted by the image's Tor, checks the 2.x compatibility forms (and that `sh -c id` and `python3 -c` are refused), the CLI contract, a vanity smoke test, and the live acceptance suite (`HIDDENFORGE_E2E=1`) |
 | `security` | trivy and grype over the image at every severity, fixed or not (either finding anything fails the job); trivy fs (secrets, misconfiguration), semgrep (security-audit + dockerfile), gitleaks over every commit and the working tree. Runs daily too, so an advisory published after the last commit is still caught |
 | `reproducibility` | clones the commit twice, once under umask 007 and once under 022, and builds each with `--no-cache` for `linux/amd64` on a BuildKit builder of its own (pinned by digest, removed afterwards), never the host's current one; fails if the OCI index digests differ. The two-platform release digest is reproduced by hand before signing |
@@ -28,8 +28,10 @@ Every job has a `timeout-minutes` so a hung step cannot hold the single runner: 
 **The inputs.** The build needs the input archive, which is not in the
 repository (it is tens of megabytes of packages). The runner reads its path from
 the `HIDDENFORGE_INPUTS` repository variable. Fetch it once with
-`scripts/build_inputs.py fetch <url> <dir>`; every job that builds verifies it
-first.
+`scripts/build_inputs.py fetch <url> <dir>`. `build-and-test` verifies it before
+it builds and `inputs-integrity` verifies it nightly; `security` and
+`reproducibility` build from it without re-running the check. A pull request
+from a fork runs no job that executes its code on the host-mode runner.
 
 All jobs use `runs-on: docker`, mapped to **host mode** on
 the runner, so job steps execute directly on that machine and have `docker`, `git` and
@@ -42,8 +44,8 @@ are deliberate local steps on the maintainer's machine:
   recipe in `signatures/README.md`, scan it, and push the same digest to
   `sambent.dev` and Docker Hub
 - publish the input archive (`scripts/build_inputs.py pack`) beside the release
-- sign the index digest: ML-DSA-87 (and ML-DSA-65 for 3.0.2, the transition
-  release), and SSH-FIDO2 on a hardware key when it is available
+- sign the index digest: from 3.0.2 with ML-DSA-87 (and ML-DSA-65 for 3.0.2,
+  the transition release; ML-DSA-65 only up to 3.0.1), and SSH-FIDO2 on a hardware key when it is available
 
 The hardware signature needs the physical key, so it can never run in CI.
 
@@ -85,7 +87,7 @@ following got found and fixed, none of which any amount of reading had surfaced:
   which `scripts/typecheck.sh` needs because it checks `tests/` too.
 - `lint` failed to fetch `hadolint/hadolint-action`: it does not exist on
   `code.forgejo.org`, and short action names resolve against the instance's
-  `DEFAULT_ACTIONS_URL`; the step now uses the fully-qualified GitHub URL.
+  `DEFAULT_ACTIONS_URL`; the step now runs hadolint from the project's own registry, pinned by digest.
 - `build-and-test`'s torrc smoke test was a folded YAML plain scalar, so its
   backslash-continuation mangled the script path and the step could never pass.
 

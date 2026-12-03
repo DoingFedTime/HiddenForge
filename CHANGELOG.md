@@ -30,9 +30,10 @@ and the compose file is unchanged.
   supplied), the QUIC client (a use after free, an uninitialised address),
   and a CMS encryption loop. r1 is affected; r2 carries the AES-GCM-SIV
   AAD fix (checked: the same call sequence gives the whole-AAD tag on r2 and
-  the last-fragment-only tag on r1). Neither DHI nor Alpine has packaged
-  3.5.10 yet, so scanners that match on the version number alone still list
-  these issues against r2.
+  the last-fragment-only tag on r1). When this was built neither DHI nor
+  Alpine had packaged 3.5.10, so scanners that match on the version number
+  alone list these issues against r2. Alpine 3.23 has since packaged
+  3.5.10-r0.
 - `openssl-dev` and `openssl` 3.5.9-r2 join the build inputs for the same
   reason (the C builder's installed `openssl` must match the new libraries).
   They are not in the image.
@@ -229,7 +230,7 @@ and the compose file is unchanged.
 
 ### Documentation
 
-- `verify-image` needs OpenSSL 3.5 or later for the ML-DSA-65 check. On an older
+- `verify-image` needs OpenSSL 3.5 or later for the ML-DSA checks. On an older
   OpenSSL the digest matches but the result is `NOT VERIFIED` and the exit code is
   1. README and docs/INTEGRATION.md say so, say to run the CLI from a clone of the
   repository, and give a one-line throwaway container with OpenSSL 3.5 for a

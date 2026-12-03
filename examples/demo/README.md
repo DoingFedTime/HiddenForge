@@ -23,10 +23,10 @@ docker compose -f app.yml -f compose.service.yml up -d
 ../../scripts/hiddenforge show   --keys ./tor-keys --name demo --json
 ```
 
-`show --json` prints:
+`show --json` prints one JSON line (shortened here):
 
 ```json
-{"name":"demo","onion":"<56 chars>.onion","key_path":"./tor-keys/demo/hs_ed25519_secret_key", ...}
+{"exit_code": 0, "key_path": "tor-keys/demo/hs_ed25519_secret_key", "name": "demo", "ok": true, "onion": "<56 chars>.onion", ...}
 ```
 
 Once the service is reachable, the address is also written to

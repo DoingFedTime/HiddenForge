@@ -21,9 +21,9 @@ release without it by default, and accepts with `--allow-pq-only`, reporting
 |---|---|
 | `hiddenforge.digest` | The signed text: the 3.0.1 image index digest |
 | `hiddenforge.digest.mldsa87` | ML-DSA-87 signature over `hiddenforge.digest` |
-| `sambent-mldsa87.pub` | The maintainer's ML-DSA-87 public key (pinned in `scripts/hiddenforge`) |
+| `sambent-mldsa87.pub` | The maintainer's ML-DSA-87 public key (its SHA-256 is pinned in `scripts/hiddenforge` from 3.0.2) |
 | `hiddenforge.digest.mldsa` | ML-DSA-65 signature over `hiddenforge.digest` |
-| `sambent-mldsa.pub` | The maintainer's ML-DSA-65 public key (pinned in `scripts/hiddenforge`) |
+| `sambent-mldsa.pub` | The maintainer's ML-DSA-65 public key (its SHA-256 is pinned in `scripts/hiddenforge`) |
 | `allowed-signers` | Every SSH key that has signed a release, for `ssh-keygen -Y verify` |
 | `tor-release-keys.gpg` | Tor Project's release-signing keys; the Tor tarball's signature must verify against one |
 | `dhi-apk@docker-0F81AD7700D99184.rsa.pub` | Docker's DHI package-index key |
@@ -63,7 +63,7 @@ The first commit listed is the one that added it. The digests are:
 | 2.1.2 | `sha256:cc6c215d0a85b94ff7724951b2d6176111f508030235733afbb40116a93c3f05` | ML-DSA-65; superseded by 2.1.3 |
 | 2.1.1 | `sha256:889da0a9d21d7d3af87cba102e1c6ff5ea4b2618c46ea4cec26785a43ed89645` | ML-DSA-65; superseded by 2.1.2 |
 | 2.1.0 | `sha256:183a5df347fcf0cb84136b1f1f79f5f8bd29ba6f236662e744e47d1ffc2d1190` | ML-DSA-65 |
-| 2.0.4 | `sha256:063d824c3e56205bea5a3bfeb3d2d991de7dea88439cf6ebda8bb4b17ecce0ca` | both halves; also in the `v2.0.4` tag |
+| 2.0.4 | `sha256:063d824c3e56205bea5a3bfeb3d2d991de7dea88439cf6ebda8bb4b17ecce0ca` | both halves (the `v2.0.4` tag holds the 2.0.3 signatures; see "Verify from master") |
 
 ### Which digest to compare
 
@@ -111,9 +111,10 @@ to phone home to:
    openssl pkeyutl -verify -pubin -keyform DER -inkey /tmp/mldsa.der \
      -in hiddenforge.digest -sigfile /tmp/mldsa.sig
    ```
-   `pqsign` is only the tool the signatures are made with; it is not something
-   to install. Stock OpenSSL 3.5 or later checks them, as above, and so does
-   `hiddenforge verify-image`. If your OpenSSL is older, the README's "Verifying
+   `pqsign` is the tool the signatures are made with; you do not need it.
+   Stock OpenSSL 3.5 or later checks them, as above, and so does
+   `hiddenforge verify-image`, which uses `pqsign` only if it is installed and
+   OpenSSL cannot do the key's level. If your OpenSSL is older, the README's "Verifying
    the Image" section has a one-line throwaway container that has 3.5.
 2. **SSH-FIDO2** (YubiKey hardware key): `hiddenforge.digest.sig`, not published for
    3.0.1. When a release carries one:
@@ -124,7 +125,8 @@ to phone home to:
 
 Check the keys before trusting a result. Signature files verify against
 whatever public key sits beside them, so the keys are the trust anchor and must
-match these values, which are also pinned in `scripts/hiddenforge`:
+match these values, which are also pinned in `scripts/hiddenforge` (the ML-DSA-87
+hash from 3.0.2):
 
 ```
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
@@ -190,7 +192,7 @@ Releases are therefore built from a pristine checkout.
 **Your umask does not matter from 2.1.1 on.** A clone takes its file modes from
 the cloner's umask, and up to 2.1.0 every `COPY` recorded those modes in its
 layer, so 2.1.0 reproduces only from a clone made under the same umask as the
-one it was released from. From 2.1.1 every `COPY` states its mode with `--chmod`; clones
+one it was released from. From 2.1.1 every `COPY` of this repository's files states its mode with `--chmod`; clones
 under umask 007 and 022 build the same digest, and CI checks exactly that.
 
 **2.x tags no longer build; 3.0 tags do.** 2.x pinned exact Alpine package
@@ -222,7 +224,9 @@ Nothing here depends on Sigstore (Fulcio, Rekor) or on cosign.
 `PRODUCTION-READINESS.md` states results; a reader cannot check a sentence. Each
 release therefore ships an **evidence bundle** produced by
 `scripts/collect_evidence.py`, containing the raw, unedited output of every gate
-(unit tests, type check, mutation spot-check, manifest drift, lint), the coverage
+(unit tests, type check, mutation spot-check, manifest drift, lint, the Rust
+runtime's fmt, clippy and tests, the differential tests, and the build-inputs
+check when `--inputs` is given), the coverage
 JSON, the SBOM if present, and `build.json` binding all of it to the commit, its
 tree hash and the image index digest. `MANIFEST.sha256` covers the rest:
 
