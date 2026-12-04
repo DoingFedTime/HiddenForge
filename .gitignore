@@ -1,3 +1,4 @@
+# Files git does not track: caches, build output and local-only material.
 # Python
 __pycache__/
 *.pyc

@@ -1,3 +1,4 @@
+# hadolint settings for the lint job in .forgejo/workflows/ci.yml.
 # Rules that cannot apply to this Dockerfile's structure. Each is a whole
 # class of instruction hadolint cannot see through; anything else still fails.
 ignored:

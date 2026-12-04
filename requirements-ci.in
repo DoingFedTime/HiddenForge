@@ -1,3 +1,4 @@
+# Used by the lint and unit jobs in .forgejo/workflows/ci.yml.
 # Direct dependencies for the CI toolchain. Transitively pinned, with hashes, in
 # requirements-ci.txt (generated, do not edit by hand):
 #
