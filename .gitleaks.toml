@@ -1,3 +1,4 @@
+# gitleaks settings for the security job in .forgejo/workflows/ci.yml.
 # Accepted gitleaks findings.
 #
 # `SECRET_FILE = "hs_ed25519_secret_key"` is a FILENAME constant in vanity.py and

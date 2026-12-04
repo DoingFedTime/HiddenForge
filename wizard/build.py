@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Build wizard/hiddenforge-wizard.html: one self-contained file.
 
+The sources are index.src.html, ui.js, render.js and style.css; the CI lint job
+fails when the committed page does not match them.
+
 The script and the stylesheet are inlined and pinned in the page's
 Content-Security-Policy by SHA-256, so the browser runs exactly this code and
 nothing else, from file:// or anywhere. `connect-src 'none'` and

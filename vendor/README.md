@@ -1,5 +1,7 @@
 # Vendored sources
 
+The mkp224o source archive the image's vanity generator is built from, pinned by SHA-256 in the Dockerfile.
+
 Everything here is build-time only. Nothing in this directory is copied into the
 runtime image except the compiled binary produced from it.
 
