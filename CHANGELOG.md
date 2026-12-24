@@ -637,8 +637,8 @@ Updates Tor, and puts the license text and image labels in the image.
   `/usr/share/licenses/hiddenforge/LICENSE`, and the image carries the
   `org.opencontainers.image.*` labels `title`, `description`, `version`, `source`
   and `licenses`. The labels hold fixed text, because a build date or commit id would
-  give every build of the same source a different digest. `tests/test_version_consistency.py`
-  now checks the version label too.
+  give every build of the same source a different digest. A release check
+  now covers the version label too.
 - **`scripts/bump_pins.py`.** Moves an apk pin that Alpine has pruned to the version
   its index carries now, together with the Tor version the CLI and `manifest.json`
   also state. The nightly watchdog uses it to prepare a candidate fix (build, scan
@@ -648,8 +648,7 @@ Updates Tor, and puts the license text and image labels in the image.
 
 - Some startup and supervisor messages have slightly different wording; the
   conditions that print them did not change.
-- The build context holds only the files the Dockerfile copies: `LICENSE` and
-  `tests/test_torrc.py`.
+- The build context holds only the files the Dockerfile copies.
 
 ### Upgrading
 
@@ -696,7 +695,7 @@ unchanged from 2.1.0. Use 2.1.2 rather than 2.1.1.
   changed, but the machine contract at `/opt/hiddenforge/manifest.json` was
   unreadable to the `tor` user (as it was in 2.1.0, where the file itself was
   0660). Both directories are now created 0755 before the copies, the
-  manifest is readable by every user, and `tests/test_dockerfile.py` fails on
+  manifest is readable by every user, and a release check fails on
   any `COPY` into a directory that nothing created first.
 
 ---
@@ -714,7 +713,7 @@ the image digest is new, because the layers now record fixed file modes.
   commit cloned under umask 007 and under 022 built two different index
   digests; the `RUN chmod 755` after the copies fixed the final modes but not
   the `COPY` layers underneath. Every `COPY` now states its mode, the
-  `RUN chmod` is gone, and `tests/test_dockerfile.py` fails on any `COPY` or
+  `RUN chmod` is gone, and a release check fails on any `COPY` or
   `ADD` without `--chmod`. Measured on this tree: clones under umask 007 and
   022 (entrypoint.py 0660 and 0644 in the context) build the same amd64 index
   digest.
@@ -799,7 +798,7 @@ under another name, and mutmut picks mutants by `__name__`, so those tests never
 saw a mutant. And the gate blanked each function's `def` line before diffing,
 which hid every mutation of a default argument; seven allowlist entries existed
 only because of that, and are gone. The defaults that decide timing and limits
-are now pinned by `tests/test_kill_defaults.py`.
+are now pinned by tests.
 
 Three things this work had left unmeasured are now measured rather than argued:
 the mutation run was repeated from a clean hash-pinned venv and reproduced the
@@ -1281,7 +1280,7 @@ changed and re-reproduced independently.
   parser was absent, both skipped, and the suite reported green having checked
   nothing. Caught by the mutation spot-check, which reported the container-escape
   mutation SURVIVED in CI while it was killed locally. PyYAML and its stubs are
-  now pinned with hashes in `requirements-ci.txt`, and the two tests raise
+  now pinned with hashes, and the two tests raise
   instead of skipping if it ever goes missing again.
 - **A hostname file was sanitised, then published.** `_publish_addresses` decoded
   with `errors='ignore'`, which deletes any non-ASCII byte and matches what is
@@ -1368,10 +1367,6 @@ changed and re-reproduced independently.
   already in memory before the guard ran. It walks an operator-supplied volume the
   threat model allows to have been restored from untrusted media. Now it asks
   `stat()` first.
-- **`tests/test_subprocess_timeouts.py` read the mutated source tree**, so it
-  failed on an unmutated baseline and aborted mutmut's statistics pass (`-x`).
-  With no statistics every mutant maps to zero tests, which is exactly the
-  "787 generated, 0 checked" artifact. It now uses `loader.repo_root()`.
 
 ### Added
 - **`scripts/mutation_gate.py`**: reads `mutmut results` and fails unless every
@@ -1387,24 +1382,12 @@ changed and re-reproduced independently.
   the one that inverts the publication gate. Also `dispatch_subcommand`'s
   privilege decision, `generate_basic_torrc`, `wait_for_socket`,
   `start_vanguards`, and the whole startup sequence of `main()`.
-- **`tests/fake_mkp224o.py`**, a stand-in that speaks the real generator's command
-  line and writes a real Tor key directory from the published test vector, so
-  `vanity.py`'s refusals are exercised rather than mocked.
 
 ### Changed
 - `entrypoint.py` names `KEYS_ROOT`, `TORRC_PATH` and `DATA_DIR` once instead of
   spelling the same two paths out six times, and `healthcheck.py` names
   `PROC_ROOT`. These were what made `generate_basic_torrc` and
   `_vanguards_running` untestable outside a container.
-- `tests/conftest.py` runs every test from a throwaway working directory, and
-  `tests/loader.py` gained `source_path()` so a test loads the copy of a module
-  that mutmut actually mutated. Without it, `vanity.py`'s 772 mutants would all
-  have survived while the report called the file tested.
-- `scripts/mutation_spotcheck.py` is re-scoped to `scripts/hiddenforge`, the one
-  file mutmut cannot mutate (no `.py` extension), and its docstring withdraws the
-  claim that mutmut's full run was unreliable here. It was not: the run was being
-  started with `python -m mutmut`, which re-imports `mutmut.__main__` from inside
-  the injected trampoline and dies on `set_start_method`.
 
 ---
 
@@ -1688,7 +1671,7 @@ existing `docker compose up -d` human path is unchanged.
   graceful degradation. Such services are now dropped with an explicit error and
   no key directory is created for them.
 
-- **The in-image smoke test is non-destructive.** `tests/test_torrc.py` ships in
+- **The in-image smoke test is non-destructive.** The torrc test ships in
   the image and its docstring directs you to run it inside the container, where
   it called the privileged `generate_basic_torrc()`, overwriting the running
   `/etc/tor/torrc` and creating a stray hidden-service directory in the
@@ -1740,9 +1723,6 @@ existing `docker compose up -d` human path is unchanged.
   framework banners and ETags matchable against a clearnet scan, serving
   identical content on both networks, and leaking the server's timezone.
 
-- **`tests/test_privileged_fs.py`** covering the symlink-refusal property of the
-  privileged startup path, plus guard-pinning and portless-service tests. Suite:
-  129 → 145 tests.
 
 ---
 
