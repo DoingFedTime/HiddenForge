@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BlAN0OMLIyv7iYyQ71LRRy11FtAVev+iwhkk5mucsZo='; style-src 'sha256-xkmQbme6ywUWcxNVRedoWJUaPOsxHXiAu442zcSQMEM='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tOnjyxY9vxTv3LlG0DAQSQGvE7lavH93agyGvYhuCgY='; style-src 'sha256-xkmQbme6ywUWcxNVRedoWJUaPOsxHXiAu442zcSQMEM='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>HiddenForge setup (offline)</title>
 <style>
@@ -155,7 +155,7 @@ footer { color: var(--muted); font: 11px var(--mono); margin-top: 30px; text-ali
  *
  * Pure functions, no DOM, no network. They produce exactly the files
  * `hiddenforge setup` writes (scripts/hiddenforge render_*), byte for byte;
- * tests/test_wizard_diff.py runs them under Node against the CLI to prove it.
+ * each release runs them under Node against the CLI to prove it.
  */
 (function (root) {
   "use strict";

@@ -32,9 +32,6 @@ The last four are not release signatures: they are the keys
 `scripts/build_inputs.py` checks the build inputs against. Each was compared with
 its publisher's own copy before it was pinned.
 
-`cosign.pub` in this directory verifies releases up to 2.0.3 only. It is not
-used for 2.0.4 or later.
-
 **Verify from master, not from the tag.** Signing an image needs the tag to exist
 first, so a release's signatures are committed after its tag. A checkout of
 `v3.0.2` therefore still holds the 3.0.1 signature files, which do not match the
@@ -200,7 +197,7 @@ Releases are therefore built from a pristine checkout.
 the cloner's umask, and up to 2.1.0 every `COPY` recorded those modes in its
 layer, so 2.1.0 reproduces only from a clone made under the same umask as the
 one it was released from. From 2.1.1 every `COPY` of this repository's files states its mode with `--chmod`; clones
-under umask 007 and 022 build the same digest, and CI checks exactly that.
+under umask 007 and 022 build the same digest, and each release is checked for exactly that.
 
 **2.x tags no longer build; 3.0 tags do.** 2.x pinned exact Alpine package
 versions, and Alpine prunes superseded builds from its index, so `v2.0.4` and
@@ -225,29 +222,3 @@ for 3.0.1 and earlier. The ML-DSA-65 key and its signatures stay here so those
 releases remain verifiable. Details: [SECURITY.md](../SECURITY.md#release-signing-keys).
 
 Nothing here depends on Sigstore (Fulcio, Rekor) or on cosign.
-
-## Evidence bundle (what makes the readiness claims checkable)
-
-`PRODUCTION-READINESS.md` states results; the evidence bundle holds the raw
-output behind them. A release with an **evidence bundle** (3.0.2 and later, and 2.1.0 to 2.1.2) has it produced by
-`scripts/collect_evidence.py`, containing the raw, unedited output of every gate
-(unit tests, type check, mutation spot-check, manifest drift, lint, the Rust
-runtime's fmt, clippy and tests, the differential tests, and the build-inputs
-check when `--inputs` is given), the coverage
-JSON, the SBOM if present, and `build.json` binding all of it to the commit, its
-tree hash and the image index digest. `MANIFEST.sha256` covers the rest:
-
-```
-python3 scripts/collect_evidence.py --out evidence --image sambent.dev/sam/hiddenforge:3.0.2
-( cd evidence && sha256sum -c MANIFEST.sha256 )
-```
-
-No value in the bundle is typed by hand; a gate that cannot run records its own
-failure rather than being omitted. The bundle was published for 2.1.0, 2.1.1 and
-2.1.2 as `hiddenforge-<version>-evidence.tar.gz` on this forge's package registry
-(<https://sambent.dev/sam/-/packages/generic/hiddenforge-release/>), with its
-`MANIFEST.sha256` signed by the same ML-DSA-65 key. 2.1.3 to 2.1.6 have no bundle: each is the previous image with packages updated, and the record of its checks
-is the CI run on its tag. 3.0.0 and 3.0.1 have no published bundle either. 3.0.2
-has one, with `MANIFEST.sha256` signed by both ML-DSA keys
-(`MANIFEST.sha256.mldsa87`, `MANIFEST.sha256.mldsa`). A bundle is never
-committed (it would be stale the next commit).

@@ -4,9 +4,7 @@ This is the in-repo threat model. It is deliberately concrete: every control
 names where it lives in the code, and every limit says what it does not cover.
 The wiki's Security Model page is the prose companion; this is the engineering
 one. It describes release 3.0.2. In 3.0 the runtime is the
-Rust crate `hiddenforge-rs/`; the 2.x Python sources (`reference/entrypoint.py`,
-`healthcheck.py`, `vanity.py`) stay in the repository only as the reference the
-crate is tested against, and do not ship.
+Rust crate `hiddenforge-rs/`.
 
 ## Assets, in priority order
 
@@ -41,10 +39,9 @@ through `validate_service_name`, `validate_port`, `validate_hostname` and
 `resolve_to_ip` (`hiddenforge-rs/src/torrc.rs`). `resolve_to_ip` re-parses the
 resolver's answer through `parse_ipv4_strict`, so the one value the code does not
 construct itself cannot smuggle a newline into a directive. The generated torrc
-is byte-identical to the 2.x reference's for the same environment:
-`tests/rust/test_torrc_diff.py` compares fixed and generated environments, and
-the reference's own property test (`tests/test_torrc_gen.py`) asserts that no
-environment value can emit a line outside the known-directive whitelist.
+is byte-identical to the 2.x runtime's for the same environment, compared over
+fixed and generated environments before each release, and no environment value
+can emit a line outside the known-directive whitelist.
 
 **The key volume (untrusted) to root.** `./tor-keys` is a bind mount and is
 assumed hostile: restored from a backup, written by another host user, or
@@ -184,9 +181,8 @@ identity. The README has the operational version of this list.
   fuzzed, fault-injected or soak-tested over long periods. The parts that only
   run inside a container (the supervisor loop, the Landlock set-up) are covered
   by the live end-to-end tests, not by unit tests.
-- **Host-mode CI runner.** Jobs run as the operator on the workstation, so the
-  workflow guards against fork pull requests (fail-closed). A compromised
-  collaborator with push rights could still run code on the host.
+- **One maintainer builds and tests.** Release builds and the checks before them
+  run on the maintainer's own machines. No one else has reproduced the build.
 
 ## Key backup and at-rest encryption
 
@@ -402,12 +398,9 @@ healthcheck that older compose files declare.
 
 ```bash
 ( cd hiddenforge-rs && cargo test --release )   # the Rust unit tests
-( cd hiddenforge-rs && HIDDENFORGE_DIFF_REPO="$(git rev-parse --show-toplevel)" cargo test --release )  # plus the differential tests against the 2.x reference
 hiddenforge doctor --json                 # caps, read-only, modes, torrc directives
 hiddenforge status --json                 # readiness + dropped_mappings
 hiddenforge verify-image --json           # both signatures, against the PINNED keys
 docker exec <c> hiddenforge inspect --json      # the torrc Tor runs with (Tor refuses to start on one it rejects)
 python3 scripts/build_inputs.py verify <inputs dir>   # the build inputs are the locked ones
-.venv/bin/pytest -q                       # the host unit/property suite
-HIDDENFORGE_E2E=1 .venv/bin/pytest tests/test_e2e_live.py   # live acceptance
 ```

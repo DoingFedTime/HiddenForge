@@ -1,8 +1,0 @@
-# Exclude everything by default, then whitelist only what the build needs.
-*
-!hiddenforge-rs/Cargo.toml
-!hiddenforge-rs/Cargo.lock
-!hiddenforge-rs/src/
-!manifest.json
-!vendor/mkp224o-5172c0fd.tar.gz
-!LICENSE

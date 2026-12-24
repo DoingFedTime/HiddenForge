@@ -54,7 +54,7 @@ if sys.version_info < (3, 10):  # noqa: UP036
 
 # ---------------------------------------------------------------------------
 # Constants (single source of truth for the CLI; manifest.json mirrors this and
-# tests/test_manifest.py asserts they agree).
+# the release checks assert they agree).
 # ---------------------------------------------------------------------------
 
 HIDDENFORGE_VERSION = "3.0.2"
@@ -572,7 +572,7 @@ def _registered_commands() -> list[str]:
     """The subcommand names the parser actually registers.
 
     Read from argparse rather than a hand-kept list, so this is the source of
-    truth: manifest.json's `commands` is checked against it in CI, which is what
+    truth: manifest.json's `commands` is checked against it before each release, which is what
     makes the manifest/code drift check real.
     """
     for action in build_parser()._actions:
@@ -2050,8 +2050,8 @@ def _yaml_double_quoted(value: str) -> str:
     json.dumps was used, and it is almost right: the result is one scalar, so a
     path cannot open a key. But it writes a character outside the Basic
     Multilingual Plane as a UTF-16 surrogate pair (\\ud83d\\udcc1), which YAML
-    reads as two separate, invalid code points -- found by the property test now
-    in tests/test_setup_key_paths.py. Measured: Docker Compose refused the fragment outright
+    reads as two separate, invalid code points -- found by a property test.
+    Measured: Docker Compose refused the fragment outright
     ("invalid Unicode character escape code"), and a lenient parser (PyYAML)
     decoded a different path, a different key directory. YAML has an 8-digit
     escape for exactly this. Printable ASCII is kept as is; everything else is

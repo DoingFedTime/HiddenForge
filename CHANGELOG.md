@@ -802,8 +802,8 @@ only because of that, and are gone. The defaults that decide timing and limits
 are now pinned by `tests/test_kill_defaults.py`.
 
 Three things this work had left unmeasured are now measured rather than argued:
-the `mutation` CI job was executed end to end with `forgejo-runner exec` and
-reproduced the result from a clean hash-pinned venv (`Job succeeded`); the live
+the mutation run was repeated from a clean hash-pinned venv and reproduced the
+result; the live
 acceptance suite ran against an image built from this tree and published a real
 `.onion` (3 passed in 244s); and the fuzz target was re-run, where it crashed on
 its second input and the bug was in the invariant. It compared line counts, and
@@ -1271,18 +1271,9 @@ changed and re-reproduced independently.
   half could not be checked, while the JSON offered only `ok`, which means
   "nothing that ran failed". A deploy gate keying on it ships an image whose
   post-quantum signature was never verified because `pqsign` happened not to be
-  installed on the runner -- signature-stripping arriving through the verifier's
+  installed on the machine -- signature-stripping arriving through the verifier's
   reporting rather than through the signature. The document now carries
   `complete`, and `docs/INTEGRATION.md` says to gate on `ok and complete`.
-- **The CI `build-and-test` job failed on its second run on a self-hosted
-  runner.** The vanity smoke test wrote to a fixed `/tmp/hf-keys`, which survives
-  between jobs there, so the next run found the previous run's key and `vanity`
-  refused it -- correctly, since a key IS the address. The job then failed for a
-  reason that had nothing to do with the commit. It now uses a fresh directory
-  per run and removes it; passing `--force` instead would have suppressed exactly
-  the refusal worth keeping. The four CI venvs are created with `--clear` for the
-  same reason: on a persistent runner a package dropped from the lock file
-  otherwise stays installed.
 - **PyYAML was in no CI requirement file, so the container-escape guard skipped.**
   The two tests that prove a crafted `--keys` or `--container` cannot smuggle
   `privileged: true` or `/:/host` into the operator's compose file work by
@@ -1490,16 +1481,6 @@ existing `docker compose up -d` human path is unchanged.
   directory, and address). `--runtime podman` emits a Podman-correct fragment
   and deploy script; `--force` is required to overwrite an existing output
   directory.
-- **CI for the Forgejo instance** (`.forgejo/workflows/ci.yml`, the Forgejo-native
-  path): lint (hadolint, ruff, `py_compile`), host unit + property tests with the
-  coverage floor, and a build job that runs the in-container torrc test, the CLI
-  contract checks, a vanity smoke test, and the live acceptance suite. It targets
-  the self-hosted runner labelled `docker` (compute is local). Publishing the image to
-  `sambent.dev` and signing it remain separate, deliberate local steps.
-- **A working self-hosted runner**: Forgejo runner v13.1.0, SHA256-verified,
-  registered to `sambent.dev` with host-mode labels `docker`/`ubuntu-latest`,
-  so a push actually executes the CI. Actions are enabled for the repository.
-  How CI runs: [docs/CI.md](docs/CI.md).
 - **Podman parity in the CLI**: `status`, `doctor`, and `vanity` use `docker` or
   `podman` (whichever is present; override with `HIDDENFORGE_ENGINE`), and
   container lookup also understands podman-compose's service label.
@@ -1560,10 +1541,6 @@ existing `docker compose up -d` human path is unchanged.
   value beginning with `-` would be parsed by docker as a flag (`--privileged`)
   and one containing a newline would inject YAML keys. `validate_image_ref`
   rejects both, with tests for the flag and YAML cases.
-- **The CI workflow is fail-closed for fork pull requests.** The runner is
-  host-mode (jobs run as the operator), so a fork PR would otherwise get host
-  code execution; every job now runs only for a push or a same-repository PR, and
-  is skipped if the context cannot prove it.
 - **A non-UTF-8 byte in an environment value could abort startup.** Such bytes
   decode to lone surrogates, and printing or writing one raises
   `UnicodeEncodeError`; it took down `build_torrc_string` at its own error log

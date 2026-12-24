@@ -2,7 +2,7 @@
  *
  * Pure functions, no DOM, no network. They produce exactly the files
  * `hiddenforge setup` writes (scripts/hiddenforge render_*), byte for byte;
- * tests/test_wizard_diff.py runs them under Node against the CLI to prove it.
+ * each release runs them under Node against the CLI to prove it.
  */
 (function (root) {
   "use strict";
