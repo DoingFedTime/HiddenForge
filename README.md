@@ -422,8 +422,8 @@ pass against it. `sbom` runs on the host: it
 drives a digest-pinned syft container through the Docker socket, which the image
 deliberately does not have.
 
-The signed digest for 3.0.2 is
-`sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`. If you
+The signed digest for 3.0.3 is
+`sha256:8b84a07a678222ead7cef80bd559fae1a1834f4037b4122254f207b7993d37b6`. If you
 verify by hand with openssl, signature files verify against whatever public key
 sits beside them, so the keys are the trust anchor. They must match these values, which are also pinned in
 `scripts/hiddenforge`:

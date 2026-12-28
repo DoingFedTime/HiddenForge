@@ -1,14 +1,14 @@
-# Signatures for HiddenForge 3.0.2
+# Signatures for HiddenForge 3.0.3
 
-Image digest: `sambent.dev/sam/hiddenforge@sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`
+Image digest: `sambent.dev/sam/hiddenforge@sha256:8b84a07a678222ead7cef80bd559fae1a1834f4037b4122254f207b7993d37b6`
 
-The same index is served as `doingfedtime/hiddenforge@sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec`
+The same index is served as `doingfedtime/hiddenforge@sha256:8b84a07a678222ead7cef80bd559fae1a1834f4037b4122254f207b7993d37b6`
 on Docker Hub. It covers `linux/amd64` and `linux/arm64`.
 
-**What is signed:** 3.0.2 carries two post-quantum signatures over its digest:
-**ML-DSA-87** (`hiddenforge.digest.mldsa87`) and **ML-DSA-65**
-(`hiddenforge.digest.mldsa`), so the 3.0.1 CLI, which knows only the ML-DSA-65
-key, still verifies it. Releases after 3.0.2 carry ML-DSA-87 only, as set out in
+**What is signed:** 3.0.3 carries one post-quantum signature over its digest,
+**ML-DSA-87** (`hiddenforge.digest.mldsa87`); verify it with the CLI from 3.0.2
+or later. 3.0.2 carried ML-DSA-87 and ML-DSA-65; the ML-DSA-65 key and the
+signatures it made stay in git history (below), as set out in
 [SECURITY.md](../SECURITY.md#release-signing-keys). No hardware signature is
 published for 3.0.x. The ML-DSA keys are kept as files. `hiddenforge verify-image`
 refuses a release without an SSH-FIDO2 signature (`hiddenforge.digest.sig`) by
@@ -18,11 +18,9 @@ default, and accepts with `--allow-pq-only`, reporting `complete: false`.
 
 | File | What it is |
 |---|---|
-| `hiddenforge.digest` | The signed text: the 3.0.2 image index digest |
+| `hiddenforge.digest` | The signed text: the 3.0.3 image index digest |
 | `hiddenforge.digest.mldsa87` | ML-DSA-87 signature over `hiddenforge.digest` |
 | `sambent-mldsa87.pub` | The maintainer's ML-DSA-87 public key (its SHA-256 is pinned in `scripts/hiddenforge`) |
-| `hiddenforge.digest.mldsa` | ML-DSA-65 signature over `hiddenforge.digest` |
-| `sambent-mldsa.pub` | The maintainer's ML-DSA-65 public key (its SHA-256 is pinned in `scripts/hiddenforge`) |
 | `allowed-signers` | Every SSH key that has signed a release, for `ssh-keygen -Y verify` |
 | `tor-release-keys.gpg` | Tor Project's release-signing keys; the Tor tarball's signature must verify against one |
 | `dhi-apk@docker-0F81AD7700D99184.rsa.pub` | Docker's DHI package-index key |
@@ -34,23 +32,25 @@ its publisher's own copy before it was pinned.
 
 **Verify from master, not from the tag.** Signing an image needs the tag to exist
 first, so a release's signatures are committed after its tag. A checkout of
-`v3.0.2` therefore still holds the 3.0.1 signature files, which do not match the
-3.0.2 digest. That mismatch means "look on master", not "tampered with".
+`v3.0.3` therefore still holds the 3.0.2 signature files, which do not match the
+3.0.3 digest. That mismatch means "look on master", not "tampered with".
 
-Earlier signatures stay in git history, committed with the digest they sign.
-To find the commit that added a digest, and read the signature files as they were
-at that commit:
+Earlier signatures stay in git history, committed with the digest they sign
+(except 3.0.1's ML-DSA-87 signature, added later: `git log --all --
+signatures/hiddenforge.digest.mldsa87` lists it). To find the commit that added a
+digest, and read the signature files as they were at that commit:
 
 ```sh
 git log --all --reverse -S'sha256:<digest>' -- signatures/hiddenforge.digest
-git show <commit>:signatures/hiddenforge.digest.mldsa
+git show <commit>:signatures/hiddenforge.digest.mldsa87   # .mldsa for the ML-DSA-65 signatures of 3.0.2 and earlier
 ```
 
 The first commit listed is the one that added it. The digests are:
 
 | Release | Index digest | Signature |
 |---|---|---|
-| 3.0.2 | `sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec` | ML-DSA-87 and ML-DSA-65; current (the files above) |
+| 3.0.3 | `sha256:8b84a07a678222ead7cef80bd559fae1a1834f4037b4122254f207b7993d37b6` | ML-DSA-87; current (the files above) |
+| 3.0.2 | `sha256:075ec87627abb1ad938b145741e0e77953cebf27a9a228fc8ac9a442067871ec` | ML-DSA-87 and ML-DSA-65; superseded by 3.0.3 |
 | 3.0.1 | `sha256:a267ae01f604b0c5a6a125972cb6d92ccfdb9a9f8e9240ab709108baafc09b76` | ML-DSA-65; ML-DSA-87 added later; superseded by 3.0.2 |
 | 3.0.0 | `sha256:5024c341017525b404882e4501c0181eeaddefa3ebab791129a4bb8c893b895b` | ML-DSA-65; superseded by 3.0.1 |
 | 2.1.6 | `sha256:1127470c84f461004dbca2f35e45c20e5fb669dddde05b13d433ce040692979c` | ML-DSA-65; superseded by 3.0.0 |
@@ -72,14 +72,15 @@ verification that compares `.Id` reports a false "NOT REPRODUCIBLE".
 ### Architecture: what is verified
 
 This release index is **multi-platform** (`linux/amd64` + `linux/arm64`), and the
-**whole index** was reproduced on two machines: two clean builds of `v3.0.2`
-from fresh clones on one (umask 007 and 022, base images from `dhi.io`) and a
-third on another (umask 022, base images from a mirror of the same digests)
-produced the same index digest, and the three OCI archives are byte-for-byte
-identical. All three used BuildKit v0.30.0. Both machines are the maintainer's;
+**whole index** was reproduced on two machines: two clean builds of the 3.0.3
+release commit from fresh clones on each (umask 007 and 022, base images from
+`dhi.io`) produced the same index digest, and the four OCI archives are
+byte-for-byte identical. All four used BuildKit v0.35.2. Both machines are the maintainer's;
 a build by someone else is the check that would remove that single point. The arm64
-half was built under qemu emulation on an amd64 host and run on a full-system
-arm64 VM, but not on real ARM hardware.
+half was built under qemu emulation on an amd64 host. Its files differ from
+3.0.2's arm64 image only in the `hiddenforge` binary and `manifest.json`, and
+those binaries run under arm64 emulation; 3.0.2's arm64 image was run on a
+full-system arm64 VM. Neither has run on real ARM hardware.
 An amd64-only build produces a different index digest than the two-platform
 index, and that is expected, not a failure: reproduce with the same
 `--platform` value the release used.
@@ -89,8 +90,9 @@ index, and that is expected, not a failure: reproduce with the same
 Signatures cover the image index digest. There is no transparency log or
 external service.
 
-1. **ML-DSA-87 and ML-DSA-65** (FIPS 204, post-quantum):
-   `hiddenforge.digest.mldsa87` and `hiddenforge.digest.mldsa`. Their files are
+1. **ML-DSA-87** (FIPS 204, post-quantum): `hiddenforge.digest.mldsa87`; for
+   3.0.2 and earlier also ML-DSA-65, `hiddenforge.digest.mldsa` (read them from
+   that release's commit). The files are
    a 16-byte header followed by the raw FIPS 204 key or signature, so stock
    OpenSSL 3.5 or later verifies them (older OpenSSL has no ML-DSA):
    ```
@@ -102,8 +104,9 @@ external service.
    openssl pkeyutl -verify -pubin -keyform DER -inkey /tmp/mldsa87.der \
      -in hiddenforge.digest -sigfile /tmp/mldsa87.sig
 
-   # ML-DSA-65 with stock OpenSSL 3.5 or later (strip the 16-byte headers,
-   # wrap the raw key as a SubjectPublicKeyInfo, verify)
+   # ML-DSA-65 (3.0.2 and earlier, files from that release's commit) with stock
+   # OpenSSL 3.5 or later (strip the 16-byte headers, wrap the raw key as a
+   # SubjectPublicKeyInfo, verify)
    tail -c +17 sambent-mldsa.pub > /tmp/mldsa.key
    tail -c +17 hiddenforge.digest.mldsa > /tmp/mldsa.sig
    { printf '\060\202\007\262\060\013\006\011\140\206\110\001\145\003\004\003\022\003\202\007\241\000'
@@ -131,14 +134,14 @@ match these values, which are also pinned in `scripts/hiddenforge`:
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
                                  # SHA256:wL6piZbyXpTOzT7Z66f/Q+vegj0Ml0ZwVouGJ06+3Q0
 sha256sum sambent-mldsa87.pub    # cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0
-sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22
+sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22 (3.0.2 and earlier; not on master)
 ```
 
 Confirm the digest you verified is the one you actually pulled:
 
 ```
-skopeo inspect --raw docker://sambent.dev/sam/hiddenforge:3.0.2 | sha256sum
-docker buildx imagetools inspect sambent.dev/sam/hiddenforge:3.0.2 | head -3
+skopeo inspect --raw docker://sambent.dev/sam/hiddenforge:3.0.3 | sha256sum
+docker buildx imagetools inspect sambent.dev/sam/hiddenforge:3.0.3 | head -3
 ```
 
 ## Reproducing the build
@@ -149,23 +152,20 @@ the build pulls are the three Docker Hardened Images (base and builders) and
 the BuildKit image, each by digest. `dhi.io` refuses anonymous pulls, so log in
 first with any Docker account (`docker login dhi.io`). **Build from a fresh
 clone**; this is not optional, see the warning below. The release was built
-with a `docker-container` builder running **BuildKit v0.30.0**; arm64 needs
-qemu's `binfmt_misc` handler for aarch64 on the host. The digest depends on the
-BuildKit version, so reproduce with that one. BuildKit has since published
-advisories that cover v0.30.0 (CVE-2026-121520, CVE-2026-121522,
-CVE-2026-93323, CVE-2026-93326); each needs a malicious build client, a Git
-build source or an oversized Dockerfile, and this build has none of them. Run
-it on a machine you control, as below.
+with **BuildKit v0.35.2**; arm64 needs qemu's `binfmt_misc` handler for
+aarch64 on the host. The digest depends on the BuildKit version, so reproduce
+with that one (3.0.2 and earlier were built with v0.30.0). Run it on a machine
+you control, as below.
 
 ```
 docker login dhi.io
-git clone --branch v3.0.2 https://sambent.dev/sam/HiddenForge.git /tmp/hf && cd /tmp/hf
+git clone --branch v3.0.3 https://sambent.dev/sam/HiddenForge.git /tmp/hf && cd /tmp/hf
 python3 scripts/build_inputs.py fetch \
-  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.2/hiddenforge-inputs-3.0.2.tar /tmp/hf-inputs
+  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.3/hiddenforge-inputs-3.0.3.tar /tmp/hf-inputs
 docker buildx version   # record this; buildx behaviour here is version-sensitive
 docker buildx create --name repro --driver docker-container \
-  --driver-opt image=moby/buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
-export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v3.0.2)
+  --driver-opt image=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v3.0.3)
 docker buildx build --builder repro --no-cache --platform linux/amd64,linux/arm64 \
   --build-context inputs=/tmp/hf-inputs \
   --build-arg SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH \
@@ -218,7 +218,7 @@ explanation is indistinguishable from a compromise, hence this note.
 
 3.0.2 is signed with both ML-DSA keys; 3.0.3 and later with ML-DSA-87 only.
 The 3.0.2 CLI requires the ML-DSA-87 signature and accepts ML-DSA-65 alone only
-for 3.0.1 and earlier. The ML-DSA-65 key and its signatures stay here so those
-releases remain verifiable. Details: [SECURITY.md](../SECURITY.md#release-signing-keys).
+for 3.0.1 and earlier. The ML-DSA-65 key and its signatures stay in git history,
+in the commit that added each release's digest, so those releases remain verifiable. Details: [SECURITY.md](../SECURITY.md#release-signing-keys).
 
 Nothing here depends on Sigstore (Fulcio, Rekor) or on cosign.
