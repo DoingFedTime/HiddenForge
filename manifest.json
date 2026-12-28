@@ -94,8 +94,7 @@
     "warning": "The key IS the .onion address. Losing it loses the address permanently; there is no recovery and no reset. Encrypt backups."
   },
   "modes": [
-    "backend",
-    "direct"
+    "backend"
   ],
   "name": "hiddenforge",
   "networks": {
@@ -121,7 +120,7 @@
     }
   ],
   "tor_version": "0.4.9.18",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "volumes": [
     {
       "back_up": true,
@@ -129,7 +128,8 @@
         "keys",
         "address"
       ],
-      "dir_mode": "0700",
+      "dir_mode": "0751",
+      "dir_mode_note": "the volume directory itself, set at every container start: traverse-only for the tor user, not listable. The service directories inside it are 0700 and owned by tor.",
       "host_suggestion": "./tor-keys",
       "key_mode": "0600",
       "path": "/var/lib/tor/hidden_service",

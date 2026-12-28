@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "3.0.2";
+  var VERSION = "3.0.3";
   var CONTRACT_VERSION = 1;
   var SECRET_FILE = "hs_ed25519_secret_key";
 
@@ -231,7 +231,7 @@
       "# pinned into the torrc at container start.\n#\n" +
       "# Address:  hiddenforge show --json --name " + svc[0][0] + "\n" +
       "# Ready:    hiddenforge status --json   (poll the `ready` field)\n#\n" +
-      "# Threat model: state-level adversary. Do not weaken these flags.\n\n" +
+      "# Do not remove these flags.\n\n" +
       "networks:\n  tor-internal:\n    internal: true\n  tor-external: {}\n\n" +
       "services:\n  " + o.container + ":\n    image: " + o.image + "\n    restart: " + restart + "\n" +
       userLine + caps +
@@ -339,9 +339,9 @@
       'echo "==> Preparing key directory ' + disp + '"\nmkdir -p ' + keysQ + "\n" + keyMode +
       ownStep + "\n" +
       'echo "==> Bringing the stack up"\n' + bringUp + "\n\n" +
-      'echo "==> Waiting for the .onion address(es) (up to 180s each)"\n' +
+      'echo "==> Waiting for the .onion address(es) (up to 600s each)"\n' +
       "for svc in " + names + "; do\n" +
-      '    onion=""\n    for _ in $(seq 1 180); do\n' +
+      '    onion=""\n    for _ in $(seq 1 600); do\n' +
       "        onion=$(" + up + ' -f "$BASE" -f compose.service.yml exec -T ' + containerQ + " \\\n" +
       "            hiddenforge show --name \"$svc\" 2>/dev/null | awk '/\\.onion$/{print $2}' || true)\n" +
       '        if [ -n "$onion" ]; then break; fi\n        sleep 1\n    done\n    echo\n' +
@@ -362,7 +362,7 @@
     return (runtime === "podman" ? "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock " : "") +
       "docker compose -f compose.yml -f compose.service.yml exec";
   }
-  var CLI_URL = "https://sambent.dev/sam/HiddenForge/raw/branch/master/scripts/hiddenforge";
+  var CLI_URL = "https://sambent.dev/sam/HiddenForge/raw/tag/v" + VERSION + "/scripts/hiddenforge";
   var CLI_INSTALL = "sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge";
 
   function renderReadme(services, o) {
@@ -400,7 +400,7 @@
       "3. ./deploy.sh   (or: " + composeCmd + " -f compose.yml -f compose.service.yml up -d)\n\n" +
       "Where the addresses live\n------------------------\n" +
       "  " + o.keys + "/<service>/hostname   <- Tor's own hostname file\n" +
-      "  " + o.keys + "/<service>.onion      <- world-readable copy written at startup\n\n" +
+      "  " + o.keys + "/<service>.onion      <- world-readable copy, written once the service is reachable\n\n" +
       "Read one any time, from this folder:\n  " + execCmd + " " + shlexQuote(o.container) + " hiddenforge show --name <service>\n" +
       'or with the hiddenforge command (see "The hiddenforge command" below):\n' +
       "  hiddenforge show --keys " + shlexQuote(o.keys) + " --name <service> --json\n\n" +
@@ -420,7 +420,8 @@
       "its command-line tool: one Python 3.10+ file with nothing else to install (backups also\n" +
       "need age or gpg). Install it where sudo also finds it:\n" +
       "  curl -O " + CLI_URL + "\n" +
-      "  " + CLI_INSTALL + "\n\n" +
+      "  " + CLI_INSTALL + "\n" +
+      "Check the release keys before trusting it: https://sambent.dev/sam/HiddenForge/src/branch/master/signatures/README.md\n\n" +
       "If a backend is recreated on a different IP, hiddenforge notices and restarts\n" +
       "itself to follow it (this needs the restart policy the fragment sets).\n\n" +
       "Uninstall\n---------\n" +

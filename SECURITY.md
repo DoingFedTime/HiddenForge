@@ -110,18 +110,20 @@ What 3.0.x does not have, so that nobody assumes it does:
 | Key | Algorithm | Signs | Public key (SHA-256 of the file) |
 |---|---|---|---|
 | `signatures/sambent-mldsa87.pub` | ML-DSA-87 (FIPS 204, category 5) | 3.0.2 and later; also added over the 3.0.1 digest | `cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0` |
-| `signatures/sambent-mldsa.pub` | ML-DSA-65 (FIPS 204, category 3) | 2.0.4 to 3.0.2 | `4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22` |
+| `signatures/sambent-mldsa.pub` (not on master from 3.0.3; in git history) | ML-DSA-65 (FIPS 204, category 3) | 2.0.4 to 3.0.2 | `4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22` |
 | `signatures/allowed-signers` | SSH-FIDO2 (hardware key) | 2.0.4 and earlier | see `signatures/README.md` |
 
-The ML-DSA signature moves from ML-DSA-65 to ML-DSA-87:
+The ML-DSA signature moved from ML-DSA-65 to ML-DSA-87:
 
 1. **3.0.1** was released with ML-DSA-65. An ML-DSA-87 signature over the same
    digest was added afterwards (`hiddenforge.digest.mldsa87`); the image did not
    change.
 2. **3.0.2** is signed with both, so the 3.0.1 CLI, which knows only the
    ML-DSA-65 key, can still verify it.
-3. **3.0.3 and later** are signed with ML-DSA-87 only. ML-DSA-65 signatures stop
-   being produced, and verifying those releases needs the 3.0.2 CLI or later.
+3. **3.0.3 and later** are signed with ML-DSA-87 only, and verifying them needs
+   the 3.0.2 CLI or later. From 3.0.3, `signatures/` on master holds the
+   ML-DSA-87 key and signature only; the ML-DSA-65 key and the signatures it
+   made remain in git history, in the commit that added each release's digest.
 
 The CLI from 3.0.2 checks every ML-DSA signature in the set and requires the
 ML-DSA-87 one. It accepts ML-DSA-65 alone only for releases made before the

@@ -37,7 +37,7 @@ enum MapErr {
 const HEADER: &str = r#"# HiddenForge: hardened Tor configuration
 # Generated at container startup. Do not edit by hand.
 
-# ── Control socket (required for Vanguards addon) ──────────────────────────
+# ── Control socket (used by the guard monitors and the healthcheck) ───────
 # Unix socket inside DataDirectory, 0600 owned by tor.  Not reachable from
 # other containers.  No password needed; file permissions are the boundary.
 ControlSocket /var/lib/tor/control.sock
@@ -65,7 +65,7 @@ FetchUselessDescriptors 0     # do not fetch relay descriptors we won't use (def
 # vanguards-lite (Tor proposal 333) pins a small set of layer-2 guards so an
 # adversary cannot enumerate our position by forcing circuit rebuilds.  It is our
 # primary in-Tor defence against guard discovery, and the full Vanguards addon's
-# layer-2/3 pinning is NOT running alongside it (see --disable_vanguards below).
+# layer-2/3 pinning is NOT running alongside it.
 #
 # Why the addon's pinning is off: it applies its guard sets via SETCONF, and with
 # the sandbox enabled EVERY SETCONF fails -- not just guard options.  SETCONF trips
@@ -75,11 +75,11 @@ FetchUselessDescriptors 0     # do not fetch relay descriptors we won't use (def
 # is the first check to fail; guard options were never the cause.  Confirmed by
 # observing MaxCircuitDirtiness, NewCircuitPeriod and SafeLogging fail identically.
 #
-# Be honest about what this costs.  Proposal 333 states that vanguards-lite adds
-# NO third guard layer, pins only 4 layer-2 guards, makes guard discovery EASIER
-# than the full addon, and that long-lived high-risk services relying on it alone
-# "might provide those services with a false sense of security" -- such services
-# "should still use the vanguards addon".  This deployment is exactly that case.
+# Proposal 333 states that vanguards-lite adds NO third guard layer, pins only 4
+# layer-2 guards, makes guard discovery EASIER than the full addon, and that
+# long-lived high-risk services relying on it alone "might provide those services
+# with a false sense of security" -- such services "should still use the vanguards
+# addon".
 # Static layer-2/3 node pins written straight into this torrc (no SETCONF) have
 # been shown to work with the sandbox enabled, but static pins do not rotate, and
 # rotation is the addon's actual design, so that is not a drop-in replacement.

@@ -2,12 +2,74 @@
 
 All notable changes to HiddenForge are documented here.
 
-The latest release is **3.0.2**; its image digest and signatures are in
+The latest release is **3.0.3**; its image digest and signature are in
 `signatures/` on master (a release's signatures are committed after its tag).
-3.0.2 is signed with ML-DSA-65 and ML-DSA-87. 3.0.1 was released with
-ML-DSA-65, as 3.0.0 and 2.1.x were; an ML-DSA-87 signature over its digest was
-added later.
+3.0.3 is signed with ML-DSA-87 only. 3.0.2 is signed with ML-DSA-65 and
+ML-DSA-87. 3.0.1 was released with ML-DSA-65, as 3.0.0 and 2.1.x were; an
+ML-DSA-87 signature over its digest was added later.
 `v2.0.5` is a git tag with no image of its own: its changes ship with 2.1.0.
+
+---
+
+## [3.0.3] - 2026-12-28
+
+Signed with ML-DSA-87 only, built with BuildKit v0.35.2, and `show` answers as
+soon as `status` says ready. Tor, OpenSSL and every other package are the same
+as in 3.0.2 (trivy and grype: 0 findings at every severity on 2026-12-28).
+Pull and recreate: compose files, keys and the address stay as they are. The
+generated torrc keeps the same directives; only its explanatory text reads
+differently.
+
+### Signing
+
+- The release digest is signed with ML-DSA-87 only. The ML-DSA-65 key and
+  the ML-DSA-65 signatures of 3.0.2 and earlier stay in git history, in the
+  commit that added each release's digest (`signatures/README.md` shows how to
+  find it).
+  Verifying 3.0.3 needs the CLI from 3.0.2 or later; the 3.0.1 CLI knows only
+  ML-DSA-65.
+
+### Build
+
+- The release is built with BuildKit v0.35.2 (pinned by digest in the
+  reproduce recipe). v0.30.0, used through 3.0.2, is covered by BuildKit
+  advisories CVE-2026-121520, CVE-2026-121522, CVE-2026-93323 and
+  CVE-2026-93326. Each needs a malicious build client, a Git build source or an
+  oversized Dockerfile, and the release build has none of them.
+
+### Generated files
+
+- `deploy.sh` waits longer for each service's `.onion` address: 600 tries, one
+  second apart (was 180).
+- `README.txt` downloads the CLI from the release tag
+  (`raw/tag/v<version>/scripts/hiddenforge`) instead of the master branch, and
+  gives the address of `signatures/README.md` to check the release keys before
+  trusting it. It now says `<name>.onion` is written once the service is
+  reachable; it said "at startup", which was wrong.
+- The compose fragment's header line about its security flags is reworded.
+
+### Command line
+
+- `show` no longer exits 4 right after `status` reports ready. When the host
+  cannot read an address yet, it asks the `tor` container, but only when that
+  container mounts the same key directory; `--container NAME` picks another
+  container, which must mount it too (otherwise `show` says which directory
+  that container mounts). Either way it reports an address only once the
+  container's healthcheck says that service is reachable (introduction
+  circuits up, descriptor uploaded). With `--container` it used to report the address as soon as Tor had
+  written its key, before the service could be reached.
+- `verify-image` with no OpenSSL 3.5 or later names that as the one fix. It no
+  longer offers `pqsign`, which signatures/README.md stopped offering in 3.0.2.
+- `info --json` and `manifest.json` list one mode, `backend`. The key volume's
+  `dir_mode` is `0751`, the mode the container sets on the volume directory at
+  every start; a new `dir_mode_note` says the service directories inside it
+  are 0700 and owned by tor.
+
+### In the image
+
+- The error shown when Tor cannot switch to the tor user because
+  `ulimits.nproc` is too low, and the explanatory text in the generated torrc,
+  are reworded. Behaviour is unchanged.
 
 ---
 
@@ -1474,7 +1536,7 @@ existing `docker compose up -d` human path is unchanged.
   SSH-FIDO2 (and ML-DSA, when `pqsign` is present) signature; `sbom` runs a
   digest-pinned `anchore/syft` and writes normalised SPDX JSON. Both support
   `--json`.
-- **`dropped_mappings` visibility** (i2pforge parity): the entrypoint records a
+- **`dropped_mappings` visibility**: the entrypoint records a
   reason for every skipped or dropped service/mapping in
   `/var/lib/tor/dropped-mappings`, and `status --json` surfaces it as
   `dropped_mappings`. A typo that silently removed a service before is now
@@ -1510,8 +1572,8 @@ existing `docker compose up -d` human path is unchanged.
   is cleaned up.
 - **The shipped compose files could stop Tor from starting on a busy host.**
   Both set `ulimits.nproc: 256`. RLIMIT_NPROC is counted per **host** uid, and
-  the tor user is uid 100 -- shared with other containers (i2pforge's i2pd is
-  also uid 100). On a host already running >=256 threads as uid 100, `su-exec`'s
+  the tor user is uid 100 -- shared with other containers (images such as i2pd
+  also use uid 100). On a host already running >=256 threads as uid 100, `su-exec`'s
   `setuid()` fails with EAGAIN and Tor never starts; with `logging: driver: none`
   the only symptom is a silent restart loop. Reproduced live (uid 100 at 366
   threads): the old file never published an address, the fixed file publishes in

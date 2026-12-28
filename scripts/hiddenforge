@@ -16,6 +16,8 @@ Subcommands:
     rotate       DESTRUCTIVE: archive the current identity and start over
     encrypt-key  Encrypt a service key directory at rest (age/gpg), offline
     decrypt-key  Reverse of encrypt-key
+    client-auth  Manage onion client authorization (who may connect)
+    unseal-keys  Decrypt sealed keys into the running container's tmpfs
     verify-image Verify the signed image digest (ssh-fido2 + ML-DSA)
     sbom         Generate an SPDX SBOM for an image
 
@@ -57,7 +59,7 @@ if sys.version_info < (3, 10):  # noqa: UP036
 # the release checks assert they agree).
 # ---------------------------------------------------------------------------
 
-HIDDENFORGE_VERSION = "3.0.2"
+HIDDENFORGE_VERSION = "3.0.3"
 CONTRACT_VERSION = 1
 DEFAULT_IMAGE = os.environ.get("HIDDENFORGE_IMAGE", "sambent.dev/sam/hiddenforge:latest")
 DEFAULT_IMAGE_REPOSITORY = "sambent.dev/sam/hiddenforge"
@@ -591,7 +593,7 @@ def build_manifest() -> dict:
         "image": DEFAULT_IMAGE,
         "image_repository": DEFAULT_IMAGE_REPOSITORY,
         "tor_version": TOR_VERSION,
-        "modes": ["backend", "direct"],
+        "modes": ["backend"],
         "commands": _registered_commands(),
         "env": {
             "contract": "<NAME>_TOR_SERVICE_HOSTS=onion_port:backend_host:backend_port[,...]",
@@ -637,7 +639,10 @@ def build_manifest() -> dict:
             "contains": ["keys", "address"],
             "back_up": True,
             "host_suggestion": "./tor-keys",
-            "dir_mode": "0700",
+            "dir_mode": "0751",
+            "dir_mode_note": "the volume directory itself, set at every container start: "
+                             "traverse-only for the tor user, not listable. The service "
+                             "directories inside it are 0700 and owned by tor.",
             "key_mode": "0600",
         }],
         "tmpfs": [
@@ -730,29 +735,93 @@ def cmd_version(args) -> int:
 # show
 # ---------------------------------------------------------------------------
 
-def _fill_from_container(entry: dict, container: str | None) -> dict:
-    """Ask the container for an address the host cannot read.
+def _reachable_in_container(container: str | None) -> dict[str, str]:
+    """The addresses the container's own healthcheck reports REACHABLE, by service.
 
-    Under rootless Podman the key directory belongs to a subuid and the
-    published `<name>.onion` is never written, so from the host `show` could
-    never answer, and the documented flow -- poll `status` until ready, then
-    read the address with `show` -- dead-ended on the runtime recommended for
-    high-risk deployments. The container can read it as the tor user, which is
-    what `status` already does. Only an address the host could not read at all
-    is filled; a host-side inconsistency is never overruled.
+    Reachable is the condition the entrypoint waits for before it writes
+    `<name>.onion` into the key volume and the one `status` needs for ready:
+    introduction circuits established and the descriptor uploaded. Tor writes its
+    `hostname` file at startup, long before that, so an address read from there
+    would let `show` exit 0 for a service nothing can reach yet. Empty when the
+    container cannot be asked.
     """
-    if container is None or entry["onion"] is not None or entry["source"] is not None:
-        return entry
+    if container is None:
+        return {}
     resolved = _resolve_container(container)
-    onion = str((_inspect(resolved).get("hostnames") or {}).get(entry["name"]) or "")
+    hc = (_docker_exec_json(resolved, [HF_IN_IMAGE, "healthcheck", "--json"])
+          if resolved else None) or {}
+    out: dict[str, str] = {}
+    for s in hc.get("services") or []:
+        if not isinstance(s, dict):
+            continue
+        onion, intro = str(s.get("address") or ""), s.get("intro_points")
+        if (s.get("descriptor_uploaded") is True and isinstance(intro, int)
+                and not isinstance(intro, bool) and intro >= 1 and ONION_RE.fullmatch(onion)):
+            out[str(s.get("name"))] = onion
+    return out
+
+
+def _fill_from_container(entry: dict, reachable: dict[str, str]) -> dict:
+    """Fill an address the host cannot read from what the container reports reachable.
+
+    The host cannot read the key directory itself (it is tor's, 0700), so until
+    the entrypoint has written `<name>.onion` the host has nothing to show, even
+    after `status` (which asks the container) says ready. Only an address the
+    host could not read at all is filled; a host-side inconsistency is never
+    overruled, and an address the container does not report reachable is not
+    filled in.
+    """
+    if entry["onion"] is not None or entry["source"] is not None:
+        return entry
+    onion = reachable.get(entry["name"], "")
     if ONION_RE.fullmatch(onion):
         entry = {**entry, "onion": onion, "source": "container"}
     return entry
 
 
+def _key_mount_of(info: dict | None) -> str | None:
+    """The host side of a container's key-volume mount, or None."""
+    for m in (info or {}).get("Mounts") or []:
+        if isinstance(m, dict) and m.get("Destination") == KEYS_MOUNT_DEST:
+            src = m.get("Source")
+            return src if isinstance(src, str) and src else None
+    return None
+
+
+def _container_to_ask(keys: Path, container: str | None,
+                      info: dict | None = None) -> tuple[str | None, str | None]:
+    """(container to ask, error) for an address the host cannot read yet.
+
+    `status` asks the container, so it can report ready a moment before the
+    entrypoint has written `<name>.onion` into the key volume, and `show` without
+    --container then exited 4 right after `status` said ready. The stack's own
+    container (--container, or the default `tor`) is asked only when it mounts
+    exactly this key directory, so one deployment's address is never reported
+    beside another's key paths. A named container that mounts some other
+    directory is an error that says which one it mounts.
+    """
+    name = container if container is not None else DEFAULT_CONTAINER
+    if container is not None:
+        _resolve_container(container)   # several matching stacks: stop and list them
+    if info is None:
+        info, _ = _docker_inspect(name)
+    src = _key_mount_of(info)
+    if src is not None and os.path.realpath(src) == os.path.realpath(keys):
+        return name, None
+    if container is not None and src is not None:
+        return None, (f"container {container} mounts {src} as its key directory, not "
+                      f"{keys}: pass --keys {src}")
+    return None, None
+
+
+def _unread(entry: dict) -> bool:
+    return entry["onion"] is None and entry["source"] is None
+
+
 def cmd_show(args) -> int:
     keys = Path(args.keys)
     container = getattr(args, "container", None)
+    info: dict | None = None
     try:
         if container is not None:
             validate_container(container)
@@ -762,7 +831,12 @@ def cmd_show(args) -> int:
                     keys = _keys_of_container(args, info)
         if args.name:
             validate_name(args.name)
-            entry = _fill_from_container(address_for(keys, args.name), container)
+            entry = address_for(keys, args.name)
+            if _unread(entry):
+                ask, err = _container_to_ask(keys, container, info)
+                if err:
+                    return _fail(args, EXIT_USAGE, name=args.name, keys=str(keys), error=err)
+                entry = _fill_from_container(entry, _reachable_in_container(ask))
             if entry["source"] == "inconsistent":
                 return _fail(args, EXIT_FAIL, **entry, keys=str(keys),
                              error=_inconsistent_error(entry))
@@ -774,8 +848,13 @@ def cmd_show(args) -> int:
                 return emit_json(EXIT_OK, **entry)
             print(f"{entry['name']} {entry['onion']}")
             return EXIT_OK
-        entries = [_fill_from_container(address_for(keys, n), container)
-                   for n in service_names(keys)]
+        entries = [address_for(keys, n) for n in service_names(keys)]
+        if any(_unread(e) for e in entries):
+            ask, err = _container_to_ask(keys, container, info)
+            if err:
+                return _fail(args, EXIT_USAGE, keys=str(keys), error=err)
+            reachable = _reachable_in_container(ask)
+            entries = [_fill_from_container(e, reachable) for e in entries]
     except ValueError as exc:
         return _fail(args, EXIT_USAGE, error=str(exc))
 
@@ -827,11 +906,11 @@ def _not_ready_error(keys: Path, name: str) -> str:
     """Why there is no address, as precisely as the host can tell.
 
     "Not generated yet" was the only answer, and under rootless Podman it is
-    false: the key exists, but its directory belongs to the tor user's subuid and
-    the published `<name>.onion` is never written (the supervisor holds no
-    DAC_OVERRIDE to read `hostname`). A caller told "not generated yet" waits for
-    ever. The exit code stays 4, because on Docker the same unreadable directory is
-    the ordinary state until the address is published.
+    often false: the key exists, but its directory belongs to the tor user's subuid,
+    so the host reads nothing until the published `<name>.onion` appears (once the
+    service is reachable). A caller told "not generated yet" is misled. The exit
+    code stays 4, because on Docker the same unreadable directory is the ordinary
+    state until the address is published.
     """
     if not keys.is_dir():
         return f"address not generated yet: {_no_key_directory(keys)}"
@@ -841,8 +920,7 @@ def _not_ready_error(keys: Path, name: str) -> str:
     if not os.access(d, os.R_OK | os.X_OK):
         return (f"address not published yet: {d} exists but is not readable by this "
                 f"user, and {keys / (name + '.onion')} does not exist. It appears once the "
-                "service is reachable; pass --container <name> to read the address "
-                "from inside the container sooner.")
+                "service is reachable; poll `hiddenforge status` until it says ready.")
     return "address not generated yet (Tor has not written hostname)"
 
 
@@ -1246,17 +1324,18 @@ def cmd_status(args) -> int:
     if not addresses:
         addresses = [{"name": n, "onion": a} for n, a in hc_addr.items()]
     else:
-        # Fill in only what the host could not read at all (source None): under
-        # rootless Podman the key directory belongs to a subuid and <name>.onion
-        # is never written, so every host-side address is None and `ready` could
-        # never become true. A host-side INCONSISTENCY is never overruled.
+        # Fill in only what the host could not read at all (source None): the key
+        # directory is tor's (a subuid under rootless Podman), so until <name>.onion
+        # is written every host-side address is None, and `ready` would wait on the
+        # host's copy instead of the container's own check. A host-side
+        # INCONSISTENCY is never overruled.
         for a, e in zip(addresses, entries, strict=True):
             if a["onion"] is None and e["source"] is None:
                 a["onion"] = hc_addr.get(a["name"])
     if published is None:
         published = bool(addresses) and all(a["onion"] for a in addresses)
 
-    # Skipped/dropped mappings recorded by the entrypoint (i2pforge parity).
+    # Skipped/dropped mappings recorded by the entrypoint.
     dropped_raw = _inspect(resolved).get("dropped_mappings")
     dropped_mappings = [ln for ln in (dropped_raw or "").splitlines() if ln.strip()]
 
@@ -1633,8 +1712,8 @@ def _append_systemd_restart_checks(checks: list[dict], name: str, unit: str,
     Podman labels a container started by a unit with PODMAN_SYSTEMD_UNIT, and
     there the unit's Restart= can do the engine's job: when the container
     exits, the unit's main process exits and systemd starts the unit again.
-    Measured on a replica of the forge deployment (rootless, host network): the
-    container was killed, systemd recreated it 7s later, same onion address.
+    Measured on a rootless deployment with host networking: the container was
+    killed, systemd recreated it 7s later, same onion address.
 
     But whether a unit really brings the container back depends on more than
     doctor can read with confidence: its ExecStart must recreate a container
@@ -2154,7 +2233,7 @@ def render_compose_fragment(services: dict[str, list[str]], image: str, keys: st
 # Address:  hiddenforge show --json --name {example}
 # Ready:    hiddenforge status --json   (poll the `ready` field)
 #
-# Threat model: state-level adversary. Do not weaken these flags.
+# Do not remove these flags.
 
 networks:
   tor-internal:
@@ -2350,10 +2429,10 @@ mkdir -p {keys_q}
 echo "==> Bringing the stack up"
 {bring_up}
 
-echo "==> Waiting for the .onion address(es) (up to 180s each)"
+echo "==> Waiting for the .onion address(es) (up to 600s each)"
 for svc in {names}; do
     onion=""
-    for _ in $(seq 1 180); do
+    for _ in $(seq 1 600); do
         onion=$({up} -f "$BASE" -f compose.service.yml exec -T {container_q} \\
             hiddenforge show --name "$svc" 2>/dev/null | awk '/\\.onion$/{{print $2}}' || true)
         if [ -n "$onion" ]; then break; fi
@@ -2441,7 +2520,7 @@ How to bring it up
 Where the addresses live
 ------------------------
   {keys_dir}/<service>/hostname   <- Tor's own hostname file
-  {keys_dir}/<service>.onion      <- world-readable copy written at startup
+  {keys_dir}/<service>.onion      <- world-readable copy, written once the service is reachable
 
 Read one any time, from this folder:
   {exec_cmd} {container_q} hiddenforge show --name <service>
@@ -2468,8 +2547,9 @@ The hiddenforge command
 The hiddenforge commands that run on this machine (backup, restore, show --keys) need
 its command-line tool: one Python 3.10+ file with nothing else to install (backups also
 need age or gpg). Install it where sudo also finds it:
-  curl -O https://sambent.dev/sam/HiddenForge/raw/branch/master/scripts/hiddenforge
+  curl -O https://sambent.dev/sam/HiddenForge/raw/tag/v{HIDDENFORGE_VERSION}/scripts/hiddenforge
   sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge
+Check the release keys before trusting it: https://sambent.dev/sam/HiddenForge/src/branch/master/signatures/README.md
 
 If a backend is recreated on a different IP, hiddenforge notices and restarts
 itself to follow it (this needs the restart policy the fragment sets).
@@ -4148,7 +4228,7 @@ def _pqsign_to_openssl(pub_bytes: bytes, sig_bytes: bytes
 
 OPENSSL_MISSING = "openssl not found"
 MLDSA_NO_SIGNATURE = "this signature set carries no ML-DSA signature"
-MLDSA_NO_VERIFIER = "neither OpenSSL 3.5+"
+MLDSA_NO_VERIFIER = "no OpenSSL 3.5+"
 
 
 def _openssl_mldsa(level: str) -> tuple[bool, str]:
@@ -4184,7 +4264,7 @@ def _verify_mldsa_pair(pub_bytes: bytes, sig_bytes: bytes, digest_bytes: bytes
     if not usable and shutil.which("pqsign") is None:
         have = ("openssl is not installed" if openssl_version == OPENSSL_MISSING
                 else f"{openssl_version} cannot do {level}")
-        return None, (f"{MLDSA_NO_VERIFIER} ({have}) nor pqsign is installed, so the "
+        return None, (f"{MLDSA_NO_VERIFIER} ({have}), so the "
                       "ML-DSA signature was NOT checked")
     with tempfile.TemporaryDirectory(prefix="hf-verify-") as tmp:
         files = {name: Path(tmp) / name for name in
@@ -4395,7 +4475,7 @@ def cmd_verify_image(args) -> int:
                 # when the SSH-FIDO2 signature itself was verified.
                 ways = []
                 if pq_detail.startswith(MLDSA_NO_VERIFIER):
-                    ways.append("install OpenSSL 3.5 or later (or pqsign) and run it again")
+                    ways.append("install OpenSSL 3.5 or later and run it again")
                 if ssh_ok is True:
                     ways.append("pass --allow-classical-only to accept the SSH-FIDO2 "
                                 "signature alone")
@@ -4582,7 +4662,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="show only this service (default: every service in the key directory)")
     sp.add_argument("--container", default=None,
                     help="ask this container (as the tor user) for an address the "
-                         "host cannot read, e.g. under rootless Podman")
+                         "host cannot read, e.g. under rootless Podman (default: the "
+                         "tor container, when it mounts this key directory)")
     _add_json(sp)
     sp.set_defaults(func=cmd_show)
 

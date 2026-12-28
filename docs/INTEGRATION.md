@@ -183,8 +183,9 @@ hiddenforge show --keys ./tor-keys --name myapp --json
 - `--name` → a single object with `onion`, `key_path`, `name` (plus extras).
 - no `--name` → `{"addresses":[...],"address":"<first or null>"}`.
 - exit code `4` means the address is not published yet; `onion` is `null`.
-- `source` is `hostname` | `published` | `derived` | `container` (read from the
-  container with `--container`): how the address was obtained. It is `null` when
+- `source` is `hostname` | `published` | `derived` | `container` (reported
+  reachable by the container's healthcheck, the `tor` container mounting the same
+  key directory or the one `--container` names): how the address was obtained. It is `null` when
   there is no address, and `inconsistent` (exit `1`, no address) when `hostname`
   and the public key disagree; see Troubleshooting.
 - `derived_matches` is `true` when the address was checked against the public
@@ -388,7 +389,7 @@ docker exec <container> hiddenforge doctor --keys-only --json
 ## 7. Machine contract
 
 ```bash
-hiddenforge info --json        # the full contract (same bytes as manifest.json)
+hiddenforge info --json        # the full contract (same bytes as manifest.json unless HIDDENFORGE_IMAGE is set)
 hiddenforge version --json     # {"name","version","contract_version","ok","exit_code"}
 ```
 
@@ -484,8 +485,8 @@ the output is stable). Requires the docker engine (for its socket). Exit `0` wri
 
 Most key commands are also subcommands of the image: `setup`, `show`, `doctor`,
 `version`, `info`, `vanity`, `rotate`, `unseal-keys` and `client-auth`.
-`backup`, `restore`, `encrypt-key` and `decrypt-key` are not available in the
-image (it has no age or gpg); run them on the host. `status`,
+`backup`, `restore`, `encrypt-key` and `decrypt-key` exist in the image but exit 2
+there with a message saying so (it has no age or gpg); run them on the host. `status`,
 `verify-image` and `sbom` run on the host only. For the rest `docker pull` is
 enough:
 
@@ -559,13 +560,18 @@ print(addr["onion"], addr["key_path"])
   minutes), or the key exists
   but its directory is not readable from the host and the published
   `<name>.onion` has not been written yet. That file appears once the service
-  is reachable, under Docker and under rootless Podman. Until then, read the address inside the container (below).
+  is reachable, under Docker and under rootless Podman. Until then `show` asks
+  the healthcheck of the `tor` container that mounts the same key directory
+  (another name: `--container NAME`, which must mount the same directory) and
+  reports the address once that check
+  says the service is reachable, so it answers as soon as `status` says ready.
 - **`status` says `container not found`**: pass `--container <your-compose-service>`;
   hiddenforge resolves Compose service labels automatically. If
   several stacks run the service, the one for the current directory is used, and
   the command stops and lists them when that does not decide it; pass
-  `--container NAME` or `cd` into the stack. `show --container NAME` reads an
-  address the host cannot, for example under rootless Podman.
+  `--container NAME` or `cd` into the stack. `show --container NAME` asks that
+  container for an address the host cannot read yet, once it is reachable; it
+  must mount the key directory you pass (`show` says which one it mounts).
 - **The onion was reachable, then stopped after a redeploy**: the supervisor
   follows a backend that moved to a new IP by restarting the container, which
   needs a restart policy on it (the shipped files set one). Without one the

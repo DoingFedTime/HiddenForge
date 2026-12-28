@@ -391,8 +391,8 @@ pub fn run() -> i32 {
             };
             println!(
                 "FATAL: cannot switch to the tor user: {detail}. If this deployment sets a low `ulimits.nproc`, remove it: \
-                 RLIMIT_NPROC is counted per host uid, and uid 100 is shared with other containers (i2pforge's i2pd is \
-                 also uid 100). Use `pids_limit` for process containment instead."
+                 RLIMIT_NPROC is counted per host uid, and uid 100 is shared with other containers that run as uid 100. \
+                 Use `pids_limit` for process containment instead."
             );
             return 1;
         }

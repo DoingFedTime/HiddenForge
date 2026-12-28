@@ -66,8 +66,8 @@ services:
         soft: 8192
         hard: 8192
       # NOTE: `nproc` is deliberately NOT set here. RLIMIT_NPROC is counted per
-      # HOST uid, and the tor user is uid 100, which other containers share
-      # (other containers such as i2pd also use uid 100). On a host already running >= the
+      # HOST uid, and the tor user is uid 100, which other containers share.
+      # On a host already running >= the
       # limit as uid 100, the drop to the tor user (setuid) fails with EAGAIN ("Resource
       # temporarily unavailable") and Tor never starts. The only symptom is a
       # restart loop with no logs. Fork-bomb containment comes from
@@ -79,7 +79,8 @@ services:
     # extension to the image config; the OCI image format has no such field, and
     # Podman ignores it on OCI images. Measured: `podman inspect` showed no
     # healthcheck at all for the published image, so a wedged Tor or a dead
-    # guard monitor was never reported. Compose-level healthchecks work on both.
+    # guard monitor was never reported. Under Docker this compose-level check
+    # works; under rootless Podman see podman-compose.yml, which has none.
     healthcheck:
       test: ["CMD", "hiddenforge", "healthcheck"]
       interval: 60s

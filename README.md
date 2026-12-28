@@ -1,6 +1,6 @@
 # HiddenForge
 
-**Latest release: [3.0.2](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.2).**
+**Latest release: [3.0.3](https://sambent.dev/sam/HiddenForge/releases/tag/v3.0.3).**
 
 I run my own services as onion services, and I wanted one container that gets
 the Tor side right and that anyone can check: pinned inputs, signed releases and
@@ -44,7 +44,7 @@ curl -O https://sambent.dev/sam/HiddenForge/raw/branch/master/docker-compose.yml
 mkdir -p ./tor-keys
 docker compose up -d
 
-# Your .onion address appears here once Tor bootstraps (first boot: usually under a minute; on a slow network it can take several minutes):
+# Your .onion address appears here once Tor has created the key. It is reachable once `hiddenforge status` says ready (first boot: usually under a minute; on a slow network it can take several minutes):
 # Replace "myapp" with whatever you named your service in step 2
 docker compose exec tor hiddenforge show --name myapp
 ```
@@ -60,8 +60,8 @@ from Tor Project's signed source, on Docker Hardened Images' minimal `static`
 base, with Tor's vanguards-lite pinned on and native bandguards and rendguard
 attack detectors. The image holds Tor, its libraries, the `hiddenforge` Rust
 binary and the mkp224o vanity generator. It has no shell, package manager or
-Python. 3.0.2 had 0 findings from trivy and grype, at every severity, on
-2026-12-03. It is built offline from a locked set of verified inputs, and the
+Python. 3.0.3 had 0 findings from trivy and grype, at every severity, on
+2026-12-28. It is built offline from a locked set of verified inputs, and the
 build is reproducible. Its assumptions and their limits are in
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md), and how it maps to NIST and CIS
 guidance is in [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
@@ -103,7 +103,7 @@ hiddenforge show --keys ./deploy/tor-keys --name myapp --json
 cd ./deploy && hiddenforge show --keys ./tor-keys --name myapp --json
 ```
 
-The generated `./deploy/deploy.sh` does step 2 and waits up to 180 seconds per service for the address. It runs
+The generated `./deploy/deploy.sh` does step 2 and waits up to 600 seconds per service for the address. It runs
 from its own folder (it changes into it) and reads your own `compose.yml` from
 there, so every command `setup` prints, and the `merge` command in
 `hiddenforge.json`, starts in that folder. `./tor-keys` always means that folder's
@@ -111,13 +111,13 @@ there, so every command `setup` prints, and the `merge` command in
 
 The CLI is a single file, `scripts/hiddenforge` in this repository: Python 3.10
 or later (tested on 3.12), standard library only, nothing to `pip install`.
-Download it from the release tag, not from a branch, and check the key
-fingerprints it pins against the ones in
-[signatures/README.md](signatures/README.md). Install it where `sudo` also
+Download it from the release tag, not from a branch, and check the keys it
+pins (`PINNED_ALLOWED_SIGNERS`, `PINNED_MLDSA87_PUB_SHA256` near the top of the
+file) against the values in [signatures/README.md](signatures/README.md). Install it where `sudo` also
 finds it (`backup` needs root under Docker):
 
 ```bash
-curl -O https://sambent.dev/sam/HiddenForge/raw/tag/v3.0.2/scripts/hiddenforge
+curl -O https://sambent.dev/sam/HiddenForge/raw/tag/v3.0.3/scripts/hiddenforge
 sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge
 ```
 
@@ -224,8 +224,9 @@ and the onion address stay as they are, and the healthcheck your compose file
 already declares keeps working. Upgrading a 2.1.6 volume and rolling it back
 were both tested with the same key.
 
-If two or more stacks on the host run a `tor` service, `status`, `show` and
-`doctor` run from outside a stack's folder stop and list the candidates; pass
+If two or more stacks on the host run a `tor` service, `status`, `doctor` and
+`show --container tor` run from outside a stack's folder stop and list the
+candidates (`show` without `--container` exits 4 instead); pass
 `--container <name>` in any script that does this.
 
 Inside the container every command is `hiddenforge <command>`, because the image
@@ -323,7 +324,7 @@ just starts Tor. The full list of changes is in the [CHANGELOG](CHANGELOG.md).
 | Issue | Status |
 |---|---|
 | No hardware (SSH-FIDO2) signature is published for 3.0.x | ML-DSA only. `hiddenforge verify-image` needs `--allow-pq-only` and reports `complete: false` |
-| arm64 was tested in a full-system arm64 VM (real aarch64 kernel, emulated CPU) | Not tested on real ARM hardware |
+| arm64: 3.0.2 was run in a full-system arm64 VM (real aarch64 kernel, emulated CPU); 3.0.3, whose arm64 files differ from 3.0.2 only in the `hiddenforge` binary and `manifest.json`, was checked under emulation | Not tested on real ARM hardware |
 
 ## Not planned
 
@@ -356,8 +357,8 @@ everything is validly signed, fails at the first step.
 
 The build does not pin exact apk versions. Alpine removes superseded packages
 from its index, so an exact-version pin stops resolving once its package is
-superseded. The inputs are archived instead, for the current release and the one
-before it, and the build reads them from there. The full list is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+superseded. The inputs of each 3.x release are archived instead, and the build
+reads them from there. The full list is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 ---
 
@@ -371,10 +372,10 @@ signature (FIPS 204). A release can also carry an **SSH-FIDO2** YubiKey
 signature. Neither depends on an outside service or a transparency log.
 The files are in `signatures/`.
 
-The ML-DSA signature is moving from ML-DSA-65 (FIPS 204 security category 3) to
-**ML-DSA-87** (category 5, the parameter set NSA's CNSA 2.0 requires for
-signatures). 3.0.2 is signed with both; later releases carry ML-DSA-87 only (see
-[SECURITY.md](SECURITY.md#release-signing-keys)). The signing keys are files on
+Releases are signed with **ML-DSA-87** (FIPS 204 security category 5, the
+parameter set NSA's CNSA 2.0 requires for signatures). 3.0.3 carries ML-DSA-87
+only, 3.0.2 carries ML-DSA-87 and ML-DSA-65 (category 3), and 3.0.1 and earlier
+were released with ML-DSA-65 (see [SECURITY.md](SECURITY.md#release-signing-keys)). The signing keys are files on
 the maintainer's workstation, which is why the reproducible build below is the
 second check. No hardware signature
 is published for 3.0.x, so `hiddenforge verify-image` needs `--allow-pq-only` and
@@ -414,7 +415,10 @@ signature present (ML-DSA-87, ML-DSA-65 and SSH-FIDO2) against the pinned keys, 
 directory. It exits 1 when a half cannot be checked, unless you accept that
 absence: `--allow-classical-only` when the ML-DSA half is missing,
 `--allow-pq-only` when the SSH-FIDO2 half is. It reads `./signatures`, so run it
-from the root of this repository or pass `--sigdir`. `sbom` runs on the host: it
+from the root of this repository or pass `--sigdir`. It compares the image with
+the digest signed in that folder, so use `signatures/` from master: an older
+checkout holds an older release's signed digest, and that older release would
+pass against it. `sbom` runs on the host: it
 drives a digest-pinned syft container through the Docker socket, which the image
 deliberately does not have.
 
@@ -428,7 +432,7 @@ sits beside them, so the keys are the trust anchor. They must match these values
 ssh-keygen -lf allowed-signers   # SHA256:YcUo1tBtj+Mlnpv9QpsWnJcMt77B4SipyD6OWSMjMB4
                                  # SHA256:wL6piZbyXpTOzT7Z66f/Q+vegj0Ml0ZwVouGJ06+3Q0
 sha256sum sambent-mldsa87.pub    # cae6ae3e2c3e760b7a1cb9ef067ddb62c52c6be80b5154dc71f5410bd4e419f0
-sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22
+sha256sum sambent-mldsa.pub      # 4ae873ade7ee596c815f55f3052c0f01020b1817f86eaf15ab67c8fc77cbfd22 (3.0.2 and earlier; not on master)
 ```
 
 Verify from `master`, not from a release tag: signatures are committed after the
@@ -444,11 +448,11 @@ serves the base and builder images and refuses anonymous pulls.
 
 ```bash
 docker login dhi.io
-git clone --branch v3.0.2 https://sambent.dev/sam/HiddenForge.git hf && cd hf
+git clone --branch v3.0.3 https://sambent.dev/sam/HiddenForge.git hf && cd hf
 python3 scripts/build_inputs.py fetch \
-  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.2/hiddenforge-inputs-3.0.2.tar ./inputs
+  https://sambent.dev/api/packages/sam/generic/hiddenforge-inputs/3.0.3/hiddenforge-inputs-3.0.3.tar ./inputs
 docker buildx create --name hf-repro --driver docker-container \
-  --driver-opt image=moby/buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
+  --driver-opt image=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 docker buildx build --builder hf-repro --no-cache --provenance=false \
   --platform linux/amd64,linux/arm64 --build-context inputs=./inputs \
   --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
@@ -662,8 +666,9 @@ What to know before you rely on it:
 - **`status`, `show` and `doctor` look in Podman as well as Docker**, so no
   `DOCKER_HOST` is needed for them. When several stacks run a `tor` service they
   use the one of the current directory's compose project (or
-  `COMPOSE_PROJECT_NAME`); if that does not settle it they stop and list the
-  candidates, and `--container <name>` picks one.
+  `COMPOSE_PROJECT_NAME`); if that does not settle it, `status`, `doctor` and
+  `show --container` stop and list the candidates, and `--container <name>`
+  picks one.
 - **There is no healthcheck under Podman.** Rootless Podman 4.9 never restarts a
   container that has one when no systemd user manager is reachable, and this
   container heals itself by exiting and being restarted.
@@ -701,7 +706,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # expected: true
 | Key-volume tampering | Privileged start-up chown/chmod refuse to follow symlinks out of the hidden-service directory |
 | No relay or exit | Relay code compiled out of Tor; `ClientOnly 1`, `ExitPolicy reject *:*` |
 | Input validation | All environment variables validated before the torrc is written |
-| Supply chain | Offline build from locked, signature-checked inputs; reproducible; 3.0.2 had 0 findings from trivy and grype, at every severity, on 2026-12-03 |
+| Supply chain | Offline build from locked, signature-checked inputs; reproducible; 3.0.3 had 0 findings from trivy and grype, at every severity, on 2026-12-28 |
 | Host isolation (optional) | Rootless Podman: a container escape lands in an unprivileged host user |
 
 **Tor version: 0.4.9.18**

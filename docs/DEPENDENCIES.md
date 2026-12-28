@@ -4,12 +4,13 @@
 network (`RUN --network=none`; the base and builder images are pulled by digest). `build-inputs.sha256` lists
 every file with its SHA-256; `scripts/build_inputs.py verify` refuses an archive
 that differs from it in any file, then checks each file against its publisher's
-signature. Every version below was checked against its publisher on **2026-12-03** and is
-the newest available: Tor's release directory, the live DHI and Alpine 3.23
-package indexes (all 28 locked packages, for each of the two architectures),
-crates.io and mkp224o's repository. The exceptions are the base and builder
-images, which are not the newest available; they are noted after each table.
-grype reports 0 findings on the result.
+signature. Every version below was checked against its publisher on **2026-12-03**, for
+3.0.2, and was then the newest available: Tor's release directory, the live DHI and
+Alpine 3.23 package indexes (all 28 locked packages, for each of the two
+architectures), crates.io and mkp224o's repository. The exceptions are the base and
+builder images, which are not the newest available; they are noted after each table.
+3.0.3 is built from the same inputs. On 2026-12-28 Tor 0.4.9.18 was still the newest
+Tor release, and trivy and grype reported 0 findings at every severity on 3.0.3.
 
 ## In the image
 
@@ -17,7 +18,7 @@ grype reports 0 findings on the result.
 |---|---|---|---|
 | Base | `dhi.io/static:20261020-musl-alpine3.23` (by digest) | Docker Hardened Images | musl, CA bundle, tzdata, `/etc/passwd`. Used unchanged |
 | Tor | 0.4.9.18 | Tor Project release tarball, compiled in the build | The whole point. Relay and directory-authority code compiled out |
-| `hiddenforge` | 3.0.2 | `hiddenforge-rs/` in this repository | Entrypoint, supervisor, in-image CLI, healthcheck, guard monitors |
+| `hiddenforge` | 3.0.3 | `hiddenforge-rs/` in this repository | Entrypoint, supervisor, in-image CLI, healthcheck, guard monitors |
 | mkp224o | commit `5172c0fd` | vendored source, `vendor/` | Vanity address generator. Static binary, CC0-1.0 |
 | `libcrypto3`, `libssl3` | 3.5.10-r2 | DHI apk | Tor's OpenSSL; also the key-sealing cipher |
 | `libevent` | 2.1.13-r0 | DHI apk | Tor's event loop |

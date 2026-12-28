@@ -141,7 +141,7 @@ fn option_help(prog: &str, long: &str) -> &'static str {
         ("setup", "--force") => "overwrite setup's own output files if they already exist",
         ("setup", "--non-interactive") => "never prompt; fail if --backend or --service is missing",
         ("show", "--name") => "show only this service (default: every service in the key directory)",
-        ("show", "--container") => "ask this container (as the tor user) for an address the host cannot read, e.g. under rootless Podman",
+        ("show", "--container") => "host CLI only: ask this container for an address the host cannot read yet (ignored inside the image)",
         ("doctor", "--container") => "container name or compose service to check (default tor)",
         ("doctor", "--keys-only") => "skip docker inspect; check on-disk key hygiene only",
         ("vanity", "--prefix") => "wanted start of the address: base32 letters a-z and 2-7, up to 12",
@@ -827,7 +827,7 @@ fn not_ready_error(keys: &str, name: &str) -> String {
     }
     if !access(&d, libc::R_OK | libc::X_OK) {
         return format!(
-            "address not published yet: {d} exists but is not readable by this user, and {} does not exist. It appears once the service is reachable; pass --container <name> to read the address from inside the container sooner.",
+            "address not published yet: {d} exists but is not readable by this user, and {} does not exist. It appears once the service is reachable; poll `hiddenforge status` until it says ready.",
             join(keys, &format!("{name}.onion"))
         );
     }
@@ -1326,7 +1326,7 @@ fn render_compose(services: &Services, o: &SetupOpts) -> String {
 # Address:  hiddenforge show --json --name {example}
 # Ready:    hiddenforge status --json   (poll the `ready` field)
 #
-# Threat model: state-level adversary. Do not weaken these flags.
+# Do not remove these flags.
 
 networks:
   tor-internal:
@@ -1499,10 +1499,10 @@ mkdir -p {keys_q}
 echo "==> Bringing the stack up"
 {bring_up}
 
-echo "==> Waiting for the .onion address(es) (up to 180s each)"
+echo "==> Waiting for the .onion address(es) (up to 600s each)"
 for svc in {names}; do
     onion=""
-    for _ in $(seq 1 180); do
+    for _ in $(seq 1 600); do
         onion=$({up} -f "$BASE" -f compose.service.yml exec -T {container_q} \
             hiddenforge show --name "$svc" 2>/dev/null | awk '/\.onion$/{{print $2}}' || true)
         if [ -n "$onion" ]; then break; fi
@@ -1587,7 +1587,7 @@ How to bring it up
 Where the addresses live
 ------------------------
   {keys}/<service>/hostname   <- Tor's own hostname file
-  {keys}/<service>.onion      <- world-readable copy written at startup
+  {keys}/<service>.onion      <- world-readable copy, written once the service is reachable
 
 Read one any time, from this folder:
   {exec_cmd} {container_q} hiddenforge show --name <service>
@@ -1614,8 +1614,9 @@ The hiddenforge command
 The hiddenforge commands that run on this machine (backup, restore, show --keys) need
 its command-line tool: one Python 3.10+ file with nothing else to install (backups also
 need age or gpg). Install it where sudo also finds it:
-  curl -O https://sambent.dev/sam/HiddenForge/raw/branch/master/scripts/hiddenforge
+  curl -O https://sambent.dev/sam/HiddenForge/raw/tag/v{VERSION}/scripts/hiddenforge
   sudo install -m 0755 hiddenforge /usr/local/bin/hiddenforge
+Check the release keys before trusting it: https://sambent.dev/sam/HiddenForge/src/branch/master/signatures/README.md
 
 If a backend is recreated on a different IP, hiddenforge notices and restarts
 itself to follow it (this needs the restart policy the fragment sets).
@@ -3187,7 +3188,7 @@ mod tests {
         assert_eq!(out(&["-xdir"]), None, "unknown short option");
     }
 
-    // ── refusal paths (mutation sample, 2026-11-08: none of these were tested) ──
+    // ── refusal paths: names, image references, key paths, address files and torrc lines ──
 
     #[test]
     fn names_must_be_lowercase_alnum_and_hyphen() {

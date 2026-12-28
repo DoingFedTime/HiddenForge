@@ -261,7 +261,7 @@
       ["Save all four files in one folder (the output folder from step 4)."],
       ["Put your own compose.yml, the one that starts your app, in that same folder. HiddenForge does not write it."],
       ["Your app must be on the ", { c: "tor-internal" }, " network and must not publish any ports: in compose.yml give its service ", { c: "networks: [tor-internal]" }, " and no ", { c: "ports:" }, " line."],
-      ["In that folder run ", { c: "chmod +x deploy.sh && ./deploy.sh" }, ". It prints your .onion address once Tor has published it, usually within a few minutes; the site opens in Tor Browser a little after that."],
+      ["In that folder run ", { c: "chmod +x deploy.sh && ./deploy.sh" }, ". It prints your .onion address once Tor has created it; the site opens in Tor Browser once the service is reachable, usually within a few minutes."],
       ["Read the address again any time, from that folder, with no install: ",
         { c: R.composeExec(state.runtime) + " " + R.shlexQuote(state.container.trim()) + " hiddenforge show --name " + name }],
       ["For the backup (next step) you need the hiddenforge command-line tool: one Python 3.10+ file with nothing else to install (backups also need age or gpg). Download it, then install it where sudo also finds it: ",

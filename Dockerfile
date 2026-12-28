@@ -2,9 +2,8 @@
 #
 # Every input is pinned and comes from places this project controls or verifies:
 #   * base and build images: Docker Hardened Images, by digest, used UNCHANGED
-#     (Docker's signed provenance verified before adoption; copies kept on
-#     sambent.dev). The runtime base is dhi.io/static (musl): no shell, no
-#     package manager, no Python.
+#     (Docker's signed provenance verified before adoption). The runtime base
+#     is dhi.io/static (musl): no shell, no package manager, no Python.
 #   * packages: the exact .apk files, verified against Docker's signed APKINDEX
 #     (and, for zlib, Alpine's), installed with --no-network from the
 #     `inputs` build context. Every RUN step has --network=none, so nothing
@@ -15,15 +14,15 @@
 #     (vendored, checked against Cargo.lock); it links the image's libcrypto.
 #
 # Build (reproducible):
-#   docker buildx build --builder reprobuilder --no-cache --provenance=false \
+#   docker buildx build --builder <docker-container builder, BuildKit v0.35.2> \
+#     --no-cache --provenance=false --platform linux/amd64,linux/arm64 \
 #     --build-context inputs=<inputs dir> \
 #     --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
 #     --output type=oci,dest=hf.tar,rewrite-timestamp=true .
 
-# Where the three images come from. By default Docker's registry; our own
-# builds pass --build-arg BASES=sambent.dev/sambent/dhi- to take the same
-# digests from the copies on sambent.dev. A digest names fixed bytes, so the
-# image built is the same either way.
+# Where the three images come from: Docker's registry (dhi.io), by digest.
+# BASES can name another registry that serves the same digests; a digest names
+# fixed bytes, so the image built is the same either way.
 ARG BASES=dhi.io/
 ARG C_BUILDER=${BASES}python@sha256:11c956fbc326c0aab95d9b913e77d25280855a494029bc63dac1824101b48766
 ARG RUST_BUILDER=${BASES}rust@sha256:cd4666a1b76c2a8a9c9e01282183e25703fe8c81a42e208be1a44f50467362b6
@@ -154,7 +153,7 @@ FROM runtime
 ARG SOURCE_DATE_EPOCH=0
 LABEL org.opencontainers.image.title="HiddenForge" \
       org.opencontainers.image.description="Hardened Tor v3 onion service container" \
-      org.opencontainers.image.version="3.0.2" \
+      org.opencontainers.image.version="3.0.3" \
       org.opencontainers.image.source="https://sambent.dev/sam/HiddenForge" \
       org.opencontainers.image.licenses="GPL-3.0-only" \
       org.opencontainers.image.base.name="dhi.io/static:20261020-musl-alpine3.23" \

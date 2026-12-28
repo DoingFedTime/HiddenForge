@@ -3,7 +3,7 @@
 //! tmpfs DataDirectory, where Tor uses it. The plaintext key never touches the
 //! volume again.
 //!
-//! Envelope ("HFKEY1"), the i2pforge keycrypt layout with AES-256-GCM:
+//! Envelope ("HFKEY1"), AES-256-GCM with a scrypt-derived key:
 //!   magic(6) | aead id(1)=0x02 AES-256-GCM | kdf id(1)=0x01 scrypt |
 //!   log2N(u32 BE) | r(u32 BE) | p(u32 BE) | salt_len(1)=16 | salt(16) |
 //!   nonce(12) | ciphertext | tag(16)

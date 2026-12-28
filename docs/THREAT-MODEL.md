@@ -3,7 +3,7 @@
 This is the in-repo threat model. It is deliberately concrete: every control
 names where it lives in the code, and every limit says what it does not cover.
 The wiki's Security Model page is the prose companion; this is the engineering
-one. It describes release 3.0.2. In 3.0 the runtime is the
+one. It describes release 3.0.3. In 3.0 the runtime is the
 Rust crate `hiddenforge-rs/`.
 
 ## Assets, in priority order
@@ -27,7 +27,7 @@ Rust crate `hiddenforge-rs/`.
 | Code execution in the container | Gets a foothold through Tor or a monitor | No shell, interpreter or package manager to build on; uid 100 with no capabilities; seccomp twice over for Tor; Landlock with TCP denied for helpers |
 | Supply chain | Compromises the base image, a package, the Tor tarball, the vendored crate or generator | DHI base by digest with provenance verified; offline build from the `build-inputs.sha256` lock; package indexes and Tor's signatures checked against pinned keys; SHA-256-verified vendor tarball |
 | Base-image vendor | Docker Inc. builds the base image and rebuilds its packages (dhi.io/apk), so these binaries are Docker's builds, not Alpine's. One company, under one jurisdiction, that can be compelled | Digest pin, signature and provenance checks before adoption, a diff on every base update, an independent second scanner |
-| The project's own registry | A compromised sambent.dev serves different blobs for the mirrored base or the archived inputs | Every input is consumed by a digest or hash pinned in the repository, so a swapped blob fails the build |
+| The project's own registry | A compromised sambent.dev serves different blobs for the archived inputs or the published image | Every input is consumed by a digest or hash pinned in the repository, so a swapped blob fails the build |
 | A stolen release-signing key | Signs a malicious image as the maintainer | See "The release-signing key" below |
 | A tampered wizard | Writes a malicious deploy script that the operator then runs | Compare its hash with the copy at the release tag. The tag is not signed, so this detects corruption, not a compromised forge |
 | The operator | Makes a mistake | Validators, `doctor`, `status`, `dropped_mappings` |
@@ -90,7 +90,11 @@ references are validated (`validate_image_ref`) because they are handed to
 into generated YAML (a newline would inject keys). Output files are written
 through `O_NOFOLLOW` descriptors. Key material is never printed: `show` reads
 only the public address, and `vanity` never reads the secret key's
-bytes.
+bytes. When the host cannot read an address yet, `show` asks the container's
+own healthcheck (`docker exec`), only a container that mounts the same key
+directory, and takes an address only in the onion format and only for a service
+that healthcheck reports reachable. It trusts that container's answer, as
+`status` does.
 
 **Image verification.** `verify-image` trusts the signer keys pinned in the CLI
 (`PINNED_ALLOWED_SIGNERS`, `PINNED_MLDSA87_PUB_SHA256`, `PINNED_MLDSA_PUB_SHA256`), never the keys shipped in
@@ -168,10 +172,11 @@ identity. The README has the operational version of this list.
 - **Multi-arch.** The image is one two-platform index (amd64 and arm64). The
   arm64 half is built under qemu emulation and reproduces to the same index
   digest. In a full-system arm64 VM (Debian 13, aarch64 kernel 6.12, emulated
-  CPU) the shipped compose file brought it ready in 29 seconds with Tor at uid
+  CPU) the shipped compose file brought 3.0.2 ready in 29 seconds with Tor at uid
   100, no capabilities and both seccomp filters loaded, and it served HTTP 200
-  over Tor. It has not run on real ARM hardware.
-  See `docs/PRODUCTION-READINESS.md`.
+  over Tor. 3.0.3's arm64 files differ from 3.0.2's only in the `hiddenforge`
+  binary and `manifest.json`; it was checked under emulation, not booted in the
+  VM. It has not run on real ARM hardware. See `docs/PRODUCTION-READINESS.md`.
 - **Testing limits.** The Rust runtime has unit tests, differential tests against
   the 2.x reference, one cargo-mutants run over the whole crate (2026-11-08:
   2,748 mutants, 1,286 caught, 1,246 missed, 20 timed out, 196 could not be
@@ -324,7 +329,7 @@ moves to Tor Project's signing keys, which a Tor user already trusts.
 
 3.0.0 and 3.0.1 were released with the ML-DSA-65 key, and an ML-DSA-87
 signature was later added over the 3.0.1 digest. 3.0.2 is signed with both
-keys, and later releases will be signed with ML-DSA-87 only (see
+keys, and 3.0.3 and later with ML-DSA-87 only (see
 [SECURITY.md](../SECURITY.md#release-signing-keys)). The hardware (SSH-FIDO2)
 half of the hybrid signature is not available for 3.0.x, and `verify-image`
 reports the result as `complete: false`, as for 2.1.x. The keys are kept as
@@ -400,7 +405,7 @@ healthcheck that older compose files declare.
 ( cd hiddenforge-rs && cargo test --release )   # the Rust unit tests
 hiddenforge doctor --json                 # caps, read-only, modes, torrc directives
 hiddenforge status --json                 # readiness + dropped_mappings
-hiddenforge verify-image --json           # both signatures, against the PINNED keys
+hiddenforge verify-image <image> --allow-pq-only --json   # the ML-DSA signature (3.0.x has no hardware one), against the PINNED keys
 docker exec <c> hiddenforge inspect --json      # the torrc Tor runs with (Tor refuses to start on one it rejects)
 python3 scripts/build_inputs.py verify <inputs dir>   # the build inputs are the locked ones
 ```
